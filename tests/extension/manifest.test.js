@@ -1,0 +1,40 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { listFiles, validateExtension } from "../../scripts/extension-files.mjs";
+
+const extensionDirectory = join(process.cwd(), "extension");
+const manifest = JSON.parse(
+  readFileSync(join(extensionDirectory, "manifest.json"), "utf8"),
+);
+
+describe("extension package", () => {
+  it("has a Manifest V3 configuration with local-only storage", () => {
+    expect(manifest.manifest_version).toBe(3);
+    expect(manifest.permissions).toContain("storage");
+    expect(manifest.permissions).toContain("alarms");
+    expect(manifest.permissions).not.toContain("tabs");
+    expect(manifest.host_permissions).toContain("https://*.deriv.com/*");
+    expect(manifest.host_permissions).toContain("https://*.exness.com/*");
+    expect(manifest.host_permissions).toContain("https://ws.derivws.com/*");
+    expect(manifest.background.type).toBe("module");
+  });
+
+  it("references only files that exist and never uses synced storage", () => {
+    const result = validateExtension(extensionDirectory, manifest);
+    expect(result.referenced).toContain("background.js");
+    expect(result.referenced).toContain("popup.html");
+    expect(result.referenced).toContain("content.js");
+    expect(result.referenced).toContain("icons/icon128.png");
+  });
+
+  it("ships no credential-looking files or local environment files", () => {
+    const names = listFiles(extensionDirectory).map((file) =>
+      file.replaceAll("\\", "/"),
+    );
+    expect(names.some((name) => /\.env|secret|credential|\.pem$/i.test(name))).toBe(
+      false,
+    );
+  });
+});

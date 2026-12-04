@@ -33,7 +33,7 @@ export function BotLimits({ bot }: { bot: BotConfig }) {
             </div>
             <ul>
               <li>Place, modify, close or cancel any broker order.</li>
-              <li>Read balances, positions, statements or trade history.</li>
+              <li>Read positions, statements or trade history. A read-only Deriv balance appears only when the linked token allows it.</li>
               <li>Withdraw, deposit or transfer funds.</li>
               <li>Verify an Exness account or call an Exness trading API.</li>
               <li>Guarantee that a broker API remains available or permitted.</li>

@@ -7,20 +7,37 @@ export type MarketKey =
 
 export type Timeframe = "1m" | "5m" | "15m" | "30m" | "1h" | "4h";
 
-export type Side = "BUY" | "SELL";
+export type SignalDirection = "BUY" | "SELL" | "WAIT";
 
-export type SignalStatus = "active" | "tp1" | "tp2" | "tp3" | "tp4" | "sl";
+export type SignalStatus =
+  | "active"
+  | "tp1"
+  | "tp2"
+  | "tp3"
+  | "tp4"
+  | "sl"
+  | "closed"
+  | "cancelled"
+  | "expired";
+
+/** How fresh the signal feed is. Every surfaced signal carries one label. */
+export type SignalMode = "demo" | "delayed" | "live";
 
 export type Unit = "pips" | "%" | "pts";
 
+/**
+ * Authoring format for the deterministic demo feed. The generator turns this
+ * into the canonical Signal shape with explicit stop and take-profit levels.
+ * WAIT ideas intentionally carry no levels.
+ */
 export interface SignalSpec {
   id: string;
   symbol: string;
   timeframe: Timeframe;
-  side: Side;
-  entry: number;
+  direction: SignalDirection;
+  entry?: number;
   /** Distance used to derive the protective stop and four target levels. */
-  atr: number;
+  atr?: number;
   precision: number;
   status: SignalStatus;
   minutesAgo: number;
@@ -28,12 +45,25 @@ export interface SignalSpec {
   note: string;
 }
 
-export interface Signal extends SignalSpec {
-  stop: number;
-  targets: [number, number, number, number];
-  publishedAt: string;
-  riskReward: number;
+/** Canonical signal contract shared by ingestion, storage and presentation. */
+export interface Signal {
+  id: string;
   market: MarketKey;
+  symbol: string;
+  direction: SignalDirection;
+  timeframe: Timeframe;
+  entry: number | null;
+  stopLoss: number | null;
+  takeProfits: number[];
+  precision: number;
+  status: SignalStatus;
+  /** ISO-8601 instant. The UI always renders it in UTC. */
+  publishedAt: string;
+  riskReward: number | null;
+  mode: SignalMode;
+  source: string;
+  session?: string;
+  note: string;
 }
 
 export type StoryVisual =

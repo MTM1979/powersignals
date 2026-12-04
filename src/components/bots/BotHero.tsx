@@ -9,7 +9,11 @@ import { Breadcrumb } from "../ui/Breadcrumb";
 export function BotHero({ bot }: { bot: BotConfig }) {
   const market = MARKETS[bot.market];
   const signals = getSignals(market)
-    .filter((signal) => signal.status === "active" || signal.status.startsWith("tp"))
+    .filter(
+      (signal) =>
+        signal.direction !== "WAIT" &&
+        (signal.status === "active" || signal.status.startsWith("tp")),
+    )
     .slice(0, 2);
 
   return (
@@ -76,9 +80,9 @@ export function BotHero({ bot }: { bot: BotConfig }) {
               {signals.map((signal) => (
                 <div className="overlay-signal" key={signal.id}>
                   <span
-                    className={`side-badge side-badge--${signal.side.toLowerCase()}`}
+                    className={`side-badge side-badge--${signal.direction.toLowerCase()}`}
                   >
-                    {signal.side}
+                    {signal.direction}
                   </span>
                   <div>
                     <strong>{signal.symbol}</strong>

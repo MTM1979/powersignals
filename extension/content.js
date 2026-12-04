@@ -114,6 +114,7 @@
       }
       .ps-side--buy { color: #062f24; background: #5eead4; }
       .ps-side--sell { color: #3d0714; background: #fb7185; }
+      .ps-side--wait { color: #3a2604; background: #fbbf24; }
       .ps-tf {
         padding: 0 4px;
         border-radius: 3px;
@@ -124,9 +125,20 @@
       .ps-status { margin-left: auto; font-size: 7.5px; font-weight: 600; color: #34d399; }
       .ps-status--active { color: #7dd3fc; }
       .ps-status--loss { color: #fb7185; }
+      .ps-status--neutral { color: #6b7f99; }
+      .ps-wait {
+        margin-top: 6px;
+        padding: 4px 6px;
+        border-left: 2px solid rgba(251, 191, 36, 0.55);
+        background: rgba(251, 191, 36, 0.05);
+        font-size: 8px;
+        line-height: 1.45;
+        color: #8da0b9;
+      }
       .ps-levels {
-        display: flex;
-        gap: 10px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px 8px;
         margin-top: 5px;
         font-size: 7.5px;
         color: #6b7f99;
@@ -143,6 +155,15 @@
         font-variant-numeric: tabular-nums;
       }
       .ps-levels span:nth-child(2) strong { color: #fb7185; }
+      .ps-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        margin-top: 6px;
+        font-size: 7.5px;
+        color: #6b7f99;
+      }
+      .ps-meta span { white-space: nowrap; }
       .ps-empty {
         padding: 16px 10px;
         text-align: center;
@@ -236,6 +257,7 @@
   });
 
   function formatPrice(value, precision) {
+    if (typeof value !== "number" || !Number.isFinite(value)) return "—";
     return new Intl.NumberFormat("en-US", {
       minimumFractionDigits: precision,
       maximumFractionDigits: precision,
@@ -244,13 +266,45 @@
 
   function tone(status) {
     if (status === "active") return "active";
-    return status === "sl" ? "loss" : "win";
+    if (status === "sl") return "loss";
+    if (status === "closed" || status === "cancelled" || status === "expired") {
+      return "neutral";
+    }
+    return "win";
   }
 
   function label(status) {
     if (status === "active") return "Active";
     if (status === "sl") return "Stopped";
-    return `${status.toUpperCase()} reached`;
+    if (status === "closed") return "Closed";
+    if (status === "cancelled") return "Cancelled";
+    if (status === "expired") return "Expired";
+    if (typeof status === "string" && status.startsWith("tp")) {
+      return `${status.toUpperCase()} reached`;
+    }
+    return "Unknown";
+  }
+
+  function modeLabel(mode) {
+    if (mode === "live") return "Live";
+    if (mode === "delayed") return "Delayed";
+    return "Demo";
+  }
+
+  function formatAge(publishedAt) {
+    const publishedMs = Date.parse(publishedAt);
+    if (Number.isNaN(publishedMs)) return "unknown age";
+    const minutes = Math.max(0, (Date.now() - publishedMs) / 60_000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${Math.round(minutes)}m ago`;
+    if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h ago`;
+    return `${Math.round(minutes / (60 * 24))}d ago`;
+  }
+
+  function formatTime(publishedAt) {
+    const date = new Date(publishedAt);
+    if (Number.isNaN(date.getTime())) return "Unknown time";
+    return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   }
 
   function signalNode(signal) {
@@ -261,8 +315,8 @@
     top.className = "ps-signal-top";
 
     const side = document.createElement("span");
-    side.className = `ps-side ps-side--${signal.side.toLowerCase()}`;
-    side.textContent = signal.side;
+    side.className = `ps-side ps-side--${signal.direction.toLowerCase()}`;
+    side.textContent = signal.direction;
 
     const symbol = document.createElement("strong");
     symbol.textContent = signal.symbol;
@@ -282,8 +336,15 @@
 
     const entries = [
       ["Entry", formatPrice(signal.entry, signal.precision)],
-      ["Stop", formatPrice(signal.stop, signal.precision)],
-      ["TP1", formatPrice(signal.targets[0], signal.precision)],
+      ["Stop loss", formatPrice(signal.stopLoss, signal.precision)],
+      ...[0, 1, 2, 3].map((index) => [
+        `TP${index + 1}`,
+        formatPrice(signal.takeProfits[index], signal.precision),
+      ]),
+      [
+        "R/R",
+        signal.riskReward == null ? "—" : `${signal.riskReward.toFixed(1)}R`,
+      ],
     ];
 
     for (const [name, value] of entries) {
@@ -295,7 +356,27 @@
       levels.append(cell);
     }
 
-    wrapper.append(top, levels);
+    const meta = document.createElement("div");
+    meta.className = "ps-meta";
+    for (const text of [
+      `${modeLabel(signal.mode)} feed`,
+      formatAge(signal.publishedAt),
+      formatTime(signal.publishedAt),
+    ]) {
+      const item = document.createElement("span");
+      item.textContent = text;
+      meta.append(item);
+    }
+
+    wrapper.append(top, levels, meta);
+
+    if (signal.direction === "WAIT") {
+      const wait = document.createElement("div");
+      wait.className = "ps-wait";
+      wait.textContent = "Watching brief only. No entry, stop or target is published yet.";
+      wrapper.append(wait);
+    }
+
     return wrapper;
   }
 

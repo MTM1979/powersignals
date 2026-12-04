@@ -8,8 +8,13 @@
     gap: 32px;
   }
 
-  .signal-grid {
+  .signal-grid,
+  .dashboard-skeleton {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .playbook-grid,
@@ -183,8 +188,13 @@
     max-width: none;
   }
 
-  .signal-grid {
+  .signal-grid,
+  .dashboard-skeleton {
     grid-template-columns: 1fr;
+  }
+
+  .dashboard-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .filter-row {

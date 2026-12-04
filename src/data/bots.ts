@@ -39,7 +39,7 @@ const sharedSetup = [
       "Deriv can be verified with an API token. Exness is a local account reference because no verified public retail API is documented for this use case.",
     details: [
       "Deriv: create an API token with the narrowest scope available, then verify it over the official WebSocket endpoint.",
-      "The extension validates the token and stores only an encrypted account label; the token is discarded.",
+      "The extension validates the token, keeps it only in service-worker memory for the read-only session, and stores only an encrypted account label.",
       "Exness: enter an account number and server name; the extension cannot verify or query it.",
       "No password, withdrawal permission or trading permission is requested.",
     ],
@@ -61,7 +61,7 @@ const sharedSetup = [
     ],
     checklist: [
       "The extension never clicks a broker order button",
-      "The extension never reads a balance or position",
+      "The extension never reads positions or statements; a Deriv balance is read-only and only shown when the token allows it",
       "The extension never moves funds",
     ],
   },
@@ -119,7 +119,7 @@ const sharedFaqs: BotConfig["faqs"] = [
   {
     question: "What exactly can the Deriv link do?",
     answer:
-      "It verifies an API token against Deriv's WebSocket endpoint and stores the returned account label, currency and account type in the encrypted vault. It does not request balance, positions, statements, trades or withdrawals.",
+      "It verifies an API token against Deriv's WebSocket endpoint and stores the returned account label, currency and account type in the encrypted vault. While connected it can subscribe to the read-only balance when the token allows it. It never reads positions, statements or trade history, and never requests a trade, transfer or withdrawal.",
   },
   {
     question: "What exactly can the Exness link do?",

@@ -12,13 +12,18 @@ const manifest = JSON.parse(
 describe("extension package", () => {
   it("has a Manifest V3 configuration with local-only storage", () => {
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.permissions).toContain("storage");
-    expect(manifest.permissions).toContain("alarms");
+    expect(manifest.permissions.slice().sort()).toEqual(["alarms", "storage"]);
     expect(manifest.permissions).not.toContain("tabs");
+    expect(manifest.permissions).not.toContain("scripting");
     expect(manifest.host_permissions).toContain("https://*.deriv.com/*");
     expect(manifest.host_permissions).toContain("https://*.exness.com/*");
     expect(manifest.host_permissions).toContain("https://ws.derivws.com/*");
+    expect(manifest.host_permissions).not.toContain("<all_urls>");
     expect(manifest.background.type).toBe("module");
+    expect(manifest.content_security_policy.extension_pages).toContain(
+      "script-src 'self'",
+    );
+    expect(JSON.stringify(manifest)).not.toMatch(/http:\/\//);
   });
 
   it("references only files that exist and never uses synced storage", () => {

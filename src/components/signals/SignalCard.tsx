@@ -3,9 +3,11 @@ import { Check, Clock3, Copy, Maximize2 } from "lucide-react";
 import type { MarketConfig, Signal } from "../../data/types";
 import { copyText } from "../../utils/clipboard";
 import {
-  formatMinutesAgo,
   formatPrice,
+  formatRiskReward,
+  formatSignalAge,
   formatUtcTime,
+  modeLabel,
   statusLabel,
   statusTone,
   targetsReached,
@@ -15,27 +17,42 @@ import { cn } from "../../utils/cn";
 interface SignalCardProps {
   signal: Signal;
   market: MarketConfig;
+  now?: number;
   onOpen: (signal: Signal) => void;
 }
 
 export function signalPlan(signal: Signal): string {
-  return [
-    `${signal.symbol} ${signal.side} · ${signal.timeframe}`,
-    `Entry ${formatPrice(signal.entry, signal.precision)}`,
-    `Stop ${formatPrice(signal.stop, signal.precision)}`,
-    ...signal.targets.map(
-      (target, index) =>
-        `TP${index + 1} ${formatPrice(target, signal.precision)}`,
-    ),
-    `Plan ${signal.id} · informational only`,
-  ].join("\n");
+  const lines = [
+    `${signal.symbol} ${signal.direction} - ${signal.timeframe} - ${modeLabel(signal.mode)} feed`,
+  ];
+
+  if (signal.direction === "WAIT") {
+    lines.push("No entry, stop or take-profit level is published for this idea.");
+  } else {
+    lines.push(`Entry ${formatPrice(signal.entry, signal.precision)}`);
+    lines.push(`Stop loss ${formatPrice(signal.stopLoss, signal.precision)}`);
+    for (let index = 0; index < signal.takeProfits.length; index += 1) {
+      lines.push(
+        `TP${index + 1} ${formatPrice(signal.takeProfits[index] ?? null, signal.precision)}`,
+      );
+    }
+  }
+
+  lines.push(
+    `Risk/reward ${formatRiskReward(signal.riskReward)}`,
+    `Published ${formatUtcTime(signal.publishedAt)}`,
+    `Status ${statusLabel(signal.status)}`,
+    `Plan ${signal.id} - not financial advice. Place every order manually.`,
+  );
+  return lines.join("\n");
 }
 
-export function SignalCard({ signal, market, onOpen }: SignalCardProps) {
+export function SignalCard({ signal, market, now = Date.now(), onOpen }: SignalCardProps) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reached = targetsReached(signal.status);
   const tone = statusTone(signal.status);
+  const isWait = signal.direction === "WAIT";
 
   useEffect(() => {
     return () => {
@@ -53,23 +70,32 @@ export function SignalCard({ signal, market, onOpen }: SignalCardProps) {
 
   return (
     <article
-      className={cn("signal-card", `signal-card--${signal.side.toLowerCase()}`)}
-      aria-label={`${signal.symbol} ${signal.side} signal, ${statusLabel(signal.status)}`}
+      className={cn("signal-card", `signal-card--${signal.direction.toLowerCase()}`)}
+      aria-label={`${signal.symbol} ${signal.direction} signal, ${statusLabel(signal.status)}, ${modeLabel(signal.mode)} feed`}
       data-testid="signal-card"
       data-timeframe={signal.timeframe}
+      data-direction={signal.direction}
+      data-mode={signal.mode}
     >
       <div className="signal-card-top">
         <div>
           <div className="signal-symbol-row">
             <h3>{signal.symbol}</h3>
-            <span className={cn("side-badge", `side-badge--${signal.side.toLowerCase()}`)}>
-              {signal.side}
+            <span
+              className={cn(
+                "side-badge",
+                `side-badge--${signal.direction.toLowerCase()}`,
+              )}
+            >
+              {signal.direction}
             </span>
           </div>
           <div className="signal-meta">
             <span>{signal.timeframe}</span>
             <span className="meta-sep" aria-hidden="true" />
             <span>{signal.session ?? "Global"}</span>
+            <span className="meta-sep" aria-hidden="true" />
+            <span>R/R {formatRiskReward(signal.riskReward)}</span>
           </div>
         </div>
         <span className={cn("status-pill", `status-pill--${tone}`)}>
@@ -81,7 +107,7 @@ export function SignalCard({ signal, market, onOpen }: SignalCardProps) {
       <div className="signal-time">
         <Clock3 size={13} aria-hidden="true" />
         <span>{formatUtcTime(signal.publishedAt)}</span>
-        <span className="signal-age">{formatMinutesAgo(signal.minutesAgo)}</span>
+        <span className="signal-age">{formatSignalAge(signal.publishedAt, now)}</span>
       </div>
 
       <div className="level-grid">
@@ -90,10 +116,10 @@ export function SignalCard({ signal, market, onOpen }: SignalCardProps) {
           <strong>{formatPrice(signal.entry, signal.precision)}</strong>
         </div>
         <div className="level-cell level-cell--stop">
-          <span>Stop</span>
-          <strong>{formatPrice(signal.stop, signal.precision)}</strong>
+          <span>Stop loss</span>
+          <strong>{formatPrice(signal.stopLoss, signal.precision)}</strong>
         </div>
-        {signal.targets.map((target, index) => (
+        {[0, 1, 2, 3].map((index) => (
           <div
             key={`${signal.id}-tp-${index}`}
             className={cn(
@@ -102,27 +128,36 @@ export function SignalCard({ signal, market, onOpen }: SignalCardProps) {
             )}
           >
             <span>TP{index + 1}</span>
-            <strong>{formatPrice(target, signal.precision)}</strong>
+            <strong>
+              {formatPrice(signal.takeProfits[index] ?? null, signal.precision)}
+            </strong>
           </div>
         ))}
       </div>
 
-      <div className="signal-progress" aria-hidden="true">
-        {[0, 1, 2, 3].map((index) => (
-          <span
-            key={index}
-            className={cn(
-              "signal-progress-segment",
-              reached > index && "is-filled",
-              signal.status === "sl" && "is-loss",
-            )}
-          />
-        ))}
-      </div>
+      {isWait ? (
+        <p className="signal-wait-note">
+          Watching brief only. No entry is valid until the range resolves.
+        </p>
+      ) : (
+        <div className="signal-progress" aria-hidden="true">
+          {[0, 1, 2, 3].map((index) => (
+            <span
+              key={index}
+              className={cn(
+                "signal-progress-segment",
+                reached > index && "is-filled",
+                signal.status === "sl" && "is-loss",
+              )}
+            />
+          ))}
+        </div>
+      )}
 
       <div className="signal-card-foot">
         <span className="signal-id">
-          {signal.id} · {market.unit === "pips" ? "pip plan" : "level plan"}
+          {signal.id} · {modeLabel(signal.mode)} ·{" "}
+          {market.unit === "pips" ? "pip plan" : "level plan"}
         </span>
         <div className="signal-actions">
           <button

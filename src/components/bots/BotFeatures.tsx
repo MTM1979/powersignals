@@ -53,8 +53,9 @@ export function BotFeatures({ bot }: { bot: BotConfig }) {
             <strong>The boundary is explicit.</strong>
             <span>
               Powersignals does not execute, route, size, copy or close a broker
-              order. It does not read balances or positions. Every order is a
-              manual decision in the broker's own interface.
+              order. It does not read positions or statements; a linked Deriv
+              token can show a read-only balance when Deriv permits it. Every
+              order is a manual decision in the broker's own interface.
             </span>
           </div>
         </div>

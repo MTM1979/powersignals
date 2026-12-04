@@ -72,7 +72,7 @@ describe("signal board interactions", () => {
     const user = userEvent.setup();
     renderAt("/signals/forex");
 
-    const status = screen.getByRole("combobox", { name: /status/i });
+    const status = await screen.findByRole("combobox", { name: /status/i });
     await user.selectOptions(status, "stopped");
 
     const cards = screen.getAllByTestId("signal-card");
@@ -85,20 +85,21 @@ describe("signal board interactions", () => {
     renderAt("/signals/forex");
 
     await user.selectOptions(
-      screen.getByRole("combobox", { name: /status/i }),
+      await screen.findByRole("combobox", { name: /status/i }),
       "active",
     );
-    expect(screen.getAllByTestId("signal-card").length).toBeLessThan(9);
+    expect(screen.getAllByTestId("signal-card").length).toBeLessThan(11);
 
     await user.click(screen.getByRole("button", { name: /reset filters/i }));
-    expect(screen.getAllByTestId("signal-card")).toHaveLength(9);
+    expect(screen.getAllByTestId("signal-card")).toHaveLength(11);
   });
 
   it("opens and closes a signal detail dialog", async () => {
     const user = userEvent.setup();
     renderAt("/signals/forex");
 
-    await user.click(screen.getAllByRole("button", { name: /view setup/i })[0]!);
+    const card = await screen.findByRole("article", { name: /EUR\/USD SELL/i });
+    await user.click(within(card).getByRole("button", { name: /view setup/i }));
 
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAccessibleName(/EUR\/USD SELL plan/i);

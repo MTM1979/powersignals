@@ -1,27 +1,32 @@
 import { useMemo, type CSSProperties } from "react";
 import { ArrowRight, BarChart3, Check, Clock3, Gauge, Layers3 } from "lucide-react";
-import type { MarketConfig, Signal } from "../../data/types";
+import type { MarketConfig, Signal, SignalMode } from "../../data/types";
 import {
   buildDailyPoints,
   formatPerformanceValue,
   summarizeDaily,
 } from "../../data/performance";
-import { formatMinutesAgo, formatPrice } from "../../utils/format";
+import { formatPrice, formatSignalAge, modeLabel } from "../../utils/format";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Sparkline } from "../ui/Sparkline";
 
 interface SignalHeroProps {
   market: MarketConfig;
   signals: Signal[];
+  mode: SignalMode | null;
 }
 
-export function SignalHero({ market, signals }: SignalHeroProps) {
+export function SignalHero({ market, signals, mode }: SignalHeroProps) {
   const daily = useMemo(() => buildDailyPoints(market, [], 30), [market]);
   const summary = useMemo(() => summarizeDaily(daily), [daily]);
   const active = signals.filter((signal) => signal.status === "active");
-  const latest = [...signals].sort((a, b) => a.minutesAgo - b.minutesAgo)[0];
+  const latest = [...signals].sort(
+    (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt),
+  )[0];
   const instruments = new Set(signals.map((signal) => signal.symbol)).size;
-  const lastSignal = Math.min(...signals.map((signal) => signal.minutesAgo));
+  const lastSignal = latest
+    ? formatSignalAge(latest.publishedAt)
+    : "Waiting for feed";
 
   return (
     <section
@@ -36,8 +41,12 @@ export function SignalHero({ market, signals }: SignalHeroProps) {
             <span className="hero-kicker">
               <span className="status-dot status-dot--live" />
               {market.kicker}
-              <span className="hero-kicker-divider" aria-hidden="true" />
-              Demo feed
+              {mode && (
+                <>
+                  <span className="hero-kicker-divider" aria-hidden="true" />
+                  {modeLabel(mode)} feed
+                </>
+              )}
             </span>
             <h1>
               {market.titleLead}{" "}
@@ -46,7 +55,7 @@ export function SignalHero({ market, signals }: SignalHeroProps) {
             <p className="hero-description">{market.description}</p>
             <div className="hero-actions">
               <a href="#signal-board" className="button">
-                View demo signals <ArrowRight size={16} aria-hidden="true" />
+                View signals <ArrowRight size={16} aria-hidden="true" />
               </a>
               <a href="#method" className="button button--ghost">
                 How the desk works
@@ -63,7 +72,7 @@ export function SignalHero({ market, signals }: SignalHeroProps) {
               </span>
               <span>
                 <Clock3 size={14} aria-hidden="true" />
-                Last signal {formatMinutesAgo(lastSignal)}
+                Last signal {lastSignal}
               </span>
             </div>
             <div className="hero-features">
@@ -84,7 +93,7 @@ export function SignalHero({ market, signals }: SignalHeroProps) {
               </div>
               <span className="live-chip">
                 <span className="status-dot status-dot--live" />
-                Demo
+                Sample
               </span>
             </div>
 
@@ -125,13 +134,13 @@ export function SignalHero({ market, signals }: SignalHeroProps) {
               <div className="desk-latest">
                 <div className="desk-latest-head">
                   <span>Latest plan</span>
-                  <span>{formatMinutesAgo(latest.minutesAgo)}</span>
+                  <span>{formatSignalAge(latest.publishedAt)}</span>
                 </div>
                 <div className="desk-latest-row">
                   <span
-                    className={`side-badge side-badge--${latest.side.toLowerCase()}`}
+                    className={`side-badge side-badge--${latest.direction.toLowerCase()}`}
                   >
-                    {latest.side}
+                    {latest.direction}
                   </span>
                   <strong>{latest.symbol}</strong>
                   <span>{latest.timeframe}</span>

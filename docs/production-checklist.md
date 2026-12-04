@@ -1,0 +1,163 @@
+# Production verification checklist
+
+This checklist separates what the repository can prove locally from what requires a real deployment, feed or broker account. Do not mark an item complete without recording the evidence.
+
+## Release record
+
+| Field | Value |
+| --- | --- |
+| Commit | `________________________________________` |
+| CI run / URL | `________________________________________` |
+| Build artifact | `________________________________________` |
+| Deployment URL | `________________________________________` |
+| Feed mode | `demo` / `delayed` / `live` |
+| Verification date (UTC) | `________________________________________` |
+| Verifier | `________________________________________` |
+
+## 1. Source and build
+
+- [ ] Working tree is clean at the recorded commit.
+- [ ] `npm ci` completed from the committed lockfile.
+- [ ] `npm run typecheck` passed.
+- [ ] `npm test` passed with the recorded test count.
+- [ ] `npm run build` passed.
+- [ ] `npm run extension:package` passed and produced the expected archive.
+- [ ] CI run passed for the same commit (record the run URL).
+- [ ] No `.env`, token, password, passphrase or real account number is present in the repository or archive.
+
+## 2. Routes
+
+Open each route directly over HTTPS (not only by clicking inside the app):
+
+- [ ] `/signals/forex`
+- [ ] `/signals/crypto`
+- [ ] `/signals/indices-global`
+- [ ] `/signals/indices-us`
+- [ ] `/signals/gold-silver`
+- [ ] `/trading-bots/gold-silver`
+- [ ] `/trading-bots/forex`
+- [ ] `/` redirects to `/signals/forex`
+- [ ] An unknown path redirects or falls back to the app shell without a host 404
+- [ ] Exactly seven product routes exist; no extra standalone dashboard route
+
+## 3. Dashboard
+
+For each of the five signal desks:
+
+- [ ] Loading skeleton appears before the feed resolves.
+- [ ] A forced feed error shows the error state and the retry control retries.
+- [ ] An empty feed shows the empty state, not a fabricated plan.
+- [ ] Search matches symbol, plan id, note and session.
+- [ ] Timeframe, direction, symbol, status and sort controls work.
+- [ ] Reset filters restores the full desk.
+- [ ] Every card shows symbol, direction, entry, stop loss, four take profits, timeframe, UTC publication time, status, risk/reward, age and feed label.
+- [ ] A WAIT idea shows no invented entry, stop or target.
+- [ ] The detail dialog opens, labels the feed mode and closes.
+- [ ] The demo/delayed/live banner matches the configured feed.
+- [ ] No status or performance figure is described as verified unless evidence exists.
+
+## 4. Feed integrity
+
+- [ ] The feed URL is HTTPS.
+- [ ] The feed response is under 1 MB and valid JSON.
+- [ ] Malformed entries are rejected with a visible warning.
+- [ ] Duplicate ids/content are rejected with a visible warning.
+- [ ] A future-dated signal is rejected.
+- [ ] A BUY/SELL plan with an invalid stop or unordered targets is rejected.
+- [ ] A WAIT idea with levels is rejected.
+- [ ] A non-2xx response shows an error rather than falling back silently.
+- [ ] The feed's CORS and cache headers behave as expected.
+- [ ] The feed operator's demo/delayed/live claim is documented; it is not described as independently verified.
+
+## 5. HTTPS and headers
+
+Run `curl -I` or DevTools → Network:
+
+- [ ] HTTP redirects to HTTPS.
+- [ ] `Strict-Transport-Security` is present and intentional.
+- [ ] `Content-Security-Policy` is present and has no `'unsafe-eval'`.
+- [ ] `script-src` is `'self'` (no CDN or remote script).
+- [ ] `connect-src` includes the exact feed origin if a remote feed is used.
+- [ ] `frame-ancestors 'none'` is present.
+- [ ] `X-Content-Type-Options: nosniff` is present.
+- [ ] `Referrer-Policy` and `Permissions-Policy` are present.
+- [ ] No mixed-content warnings appear in the console.
+- [ ] `index.html` is not cached as immutable; hashed assets are.
+
+## 6. Extension package
+
+- [ ] Manifest V3 is present.
+- [ ] Permissions are only `storage` and `alarms`.
+- [ ] Host permissions are limited to Deriv, Exness and the Deriv WebSocket origin.
+- [ ] Extension-page CSP is `script-src 'self'; object-src 'self'`.
+- [ ] No `eval`, `new Function`, remote script or runtime dependency is present.
+- [ ] No `chrome.storage.sync` call is present.
+- [ ] The package references only files that exist.
+- [ ] `APP_URL` points at the verified deployment origin.
+- [ ] The archive hash is recorded: `________________________________`.
+
+## 7. Extension manual flow
+
+- [ ] Load the extension unpacked from the verified package.
+- [ ] A short passphrase is rejected.
+- [ ] A vault can be created and unlocked.
+- [ ] The stored record contains only `version`, `kdf`, `cipher` and `updatedAt`.
+- [ ] The record contains no plaintext passphrase, account id or Deriv token.
+- [ ] Wrong passphrase and tampered record are rejected.
+- [ ] Locking drops account details; unlocking restores them.
+- [ ] The 30-minute auto-lock alarm is scheduled and fires in a controlled test.
+- [ ] Stopping the service worker locks the vault and drops the Deriv session.
+- [ ] Reset removes the record and returns to **No vault**.
+- [ ] An Exness reference is saved as **Unverified** and makes no network request.
+- [ ] A Deriv token authorizes and shows **API verified**.
+- [ ] The token field is cleared after linking.
+- [ ] The session panel shows **Read-only** and never shows a trade control.
+- [ ] A permitted balance appears as read-only, or the provider/skipped-scope reason is shown.
+- [ ] Disconnect closes the session and drops the token.
+- [ ] Reconnect requires the token again after disconnect or worker restart.
+- [ ] An unexpected close retries a bounded number of times and then shows an error.
+- [ ] A content script cannot read vault state or change a broker link.
+- [ ] The broker-page overlay renders, collapses and closes without blocking broker controls.
+
+## 8. Broker verification limits
+
+Record what was actually verified and what was not:
+
+- [ ] Deriv app ID `1089` accepted by the live endpoint on the verification date: yes / no / not tested
+- [ ] Deriv token scope used: `________________________________`
+- [ ] Deriv balance authorization result: `________________________________`
+- [ ] Deriv reconnection observed against the live endpoint: yes / no / not tested
+- [ ] Exness API behavior: **not integrated; no claim made**
+- [ ] No order, position, transfer or withdrawal request was sent
+- [ ] No real funds or live trading account were used in testing
+
+If any broker item was not tested, say so explicitly. A successful unit test with a fake socket is not live-provider verification.
+
+## 9. Accessibility and responsive checks
+
+- [ ] Keyboard-only navigation reaches the dashboard controls and dialog.
+- [ ] The dialog traps focus and closes with Escape.
+- [ ] Status and error messages are announced (`role="status"` / `role="alert"`).
+- [ ] Colour is not the only way to distinguish direction or status.
+- [ ] The seven pages remain usable at 320 px, 768 px and desktop widths.
+- [ ] Reduced-motion preferences do not hide essential information.
+
+## 10. Honesty review
+
+- [ ] Demo data is labelled demo everywhere it appears.
+- [ ] A delayed or live label is attributed to the feed operator, not the app.
+- [ ] No fabricated performance, fill, balance or broker permission is shown.
+- [ ] The risk statement and "not financial advice" text are present.
+- [ ] Exness is never described as connected or verified.
+- [ ] The extension is never described as able to trade.
+- [ ] Documentation matches the deployed behavior and known limitations.
+
+## Sign-off
+
+| Role | Name | Date (UTC) | Notes |
+| --- | --- | --- | --- |
+| Build/verification | | | |
+| Deployment | | | |
+| Security review | | | Not a third-party audit unless separately contracted |
+
+Passing this checklist is a release record, not a guarantee of profitability, broker availability or security. See [the security policy](../SECURITY.md) and [deployment](deployment.md).

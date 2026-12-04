@@ -6,15 +6,17 @@ Powersignals ships a Manifest V3 extension in [`extension/`](../extension). It i
 
 - Shows the bundled demo signal snapshot in a toolbar popup and in a floating panel on Deriv and Exness pages.
 - Filters the snapshot by market.
-- Copies a complete plan: symbol, side, timeframe, entry, stop and four targets, with a demo and risk label.
+- Shows direction, entry, stop loss, four take-profit levels, timeframe, status, risk/reward, UTC publication time and age. WAIT ideas carry no invented levels.
+- Copies a complete plan: symbol, direction, timeframe, entry, stop loss and four targets, with a demo and risk label. WAIT ideas copy without invented levels.
 - Creates a passphrase-protected local vault.
 - Supports two deliberately different broker paths:
-  - **Deriv:** token verification over the public WebSocket API; only an encrypted account label is kept.
+  - **Deriv:** read-only WebSocket session with a token held in worker memory; encrypted account label; optional balance when the token allows it; bounded reconnection.
   - **Exness:** local account reference only; explicitly unverified.
 - Never places, modifies or closes an order.
-- Never reads balances, positions, statements or trade history.
+- Never reads positions, statements or trade history.
 - Never requests a broker password.
 - Never writes to `chrome.storage.sync`.
+- Never evaluates strings as code or loads remote scripts.
 
 ## Install and reload
 
@@ -48,10 +50,11 @@ popup.html + popup.js
         | chrome.runtime.sendMessage
         v
 background.js (service worker, module)
-  |-- session: { key, data }   (memory only)
+  |-- vault session: { key, data, expiresAt }   (memory only)
+  |-- Deriv session: { token, socket, ... }     (memory only)
   |-- lib/vault.js            PBKDF2 / AES-GCM primitives
   |-- lib/storage.js          chrome.storage.local adapter
-  |-- lib/brokers.js          Deriv WebSocket + Exness local validation
+  |-- lib/brokers.js          Deriv read-only session + Exness local validation
   `-- lib/signals.js          bundled demo feed
 
 content.js (broker page)
@@ -66,10 +69,10 @@ content.js (broker page)
 | `lib/config.js` | App origin, board path, auto-lock duration |
 | `lib/vault.js` | Key derivation, encryption, decryption, record validation |
 | `lib/storage.js` | The single `chrome.storage.local` key |
-| `lib/brokers.js` | Deriv token check and Exness reference validation |
+| `lib/brokers.js` | Deriv session state machine and Exness reference validation |
 | `lib/signals.js` | Demo signal data and text formatting |
-| `background.js` | Message router, in-memory session, alarm lifecycle |
-| `popup.js` | Popup state, forms, filters and copy actions |
+| `background.js` | Message router, vault session, Deriv session, alarm lifecycle |
+| `popup.js` | Popup state, forms, filters, broker status and copy actions |
 | `content.js` | Shadow-DOM overlay on broker pages |
 
 The popup does not import the vault or storage modules. It only sends typed messages to the worker. The content script does not import broker or vault modules at all; it can request the demo feed and nothing else.
@@ -134,14 +137,14 @@ The passphrase, derived key and Deriv token are not fields in this payload.
 1. **Create.** A random 16-byte salt is generated. PBKDF2 derives a non-extractable AES-GCM key. An empty payload is encrypted and written; the key is kept in worker memory.
 2. **Unlock.** The salt and iteration count are read from the record, the key is derived again, and AES-GCM authentication must succeed before the payload is used.
 3. **Update.** The session payload is merged with the new label, resealed with a fresh IV, and written back. The old ciphertext is replaced.
-4. **Lock.** The in-memory key and payload are dropped. The record remains encrypted on disk.
+4. **Lock.** The in-memory key, payload and any Deriv token are dropped. The record remains encrypted on disk.
 5. **Reset.** The record is removed from `chrome.storage.local` and the session is dropped.
 
 ### Auto-lock and worker suspension
 
-The worker schedules a `chrome.alarms` alarm for 30 minutes after unlock or after a vault write. When it fires, the session is dropped.
+The worker schedules a `chrome.alarms` alarm for 30 minutes after unlock or after a vault write. When it fires, the vault session and any Deriv session are dropped.
 
-The more important boundary is the service worker lifecycle itself: when Chromium stops the worker, the in-memory key is lost. The next popup request sees a locked vault even if the alarm has not fired. The alarm is best-effort and not a guarantee that an unlocked key survives exactly 30 minutes.
+The more important boundary is the service worker lifecycle itself: when Chromium stops the worker, the in-memory key and token are lost. The next popup request sees a locked vault even if the alarm has not fired. The alarm is best-effort and not a guarantee that an unlocked key survives exactly 30 minutes.
 
 ## Broker flows
 
@@ -149,11 +152,15 @@ The more important boundary is the service worker lifecycle itself: when Chromiu
 
 1. The user pastes an API token into the popup.
 2. The worker validates the token shape (6–128 characters, no whitespace).
-3. It opens `wss://ws.derivws.com/websockets/v3?app_id=1089` and sends `{ "authorize": "<token>" }`.
-4. A successful `authorize` response produces an account label, currency and account type.
-5. The token variable is dropped; the socket closes; only the label is resealed into the vault.
+3. It opens `wss://ws.derivws.com/websockets/v3?app_id=1089` and sends `{ "authorize": "<token>", "req_id": 1 }`.
+4. A successful `authorize` response produces an account label, currency, account type and any scopes.
+5. The token remains in worker memory while the session is connected. The account label is resealed into the vault.
+6. When connected, the worker sends `{ "balance": 1, "subscribe": 1, "req_id": 2 }`. If the token advertises scopes and neither `read` nor `trade` is present, the request is skipped and the reason is displayed.
+7. A balance response is displayed as a read-only amount. A provider error is displayed as a read-only error. Neither changes the account label.
+8. `DISCONNECT_DERIV` closes the socket and drops the token. Vault lock, worker restart or a failed authorization also drop it.
+9. An unexpected close retries after 1 s, 3 s and 8 s. Exhausting the retries puts the session in `error` and offers a manual retry while the token remains in worker memory; disconnecting or locking still drops it.
 
-The extension does not request balance, positions, statements, trades or withdrawals. It does not inspect token scopes. A token with trading scope would still be accepted by `authorize`; the extension simply never uses those capabilities. Use a narrow-scope token and revoke it when done.
+The extension does not send order, position, statement, transfer or withdrawal requests. It does not assume that a token can trade. A token with trading scope would still be accepted by `authorize`; the extension simply never uses those capabilities. Use a narrow-scope token and revoke it when done.
 
 `app_id=1089` is a public/demo identifier used for this project. It is not a production partnership or a guarantee of API access. See [`broker-integrations.md`](broker-integrations.md).
 
@@ -175,7 +182,10 @@ No Exness network request is made. The extension cannot confirm that the account
     "https://*.deriv.com/*",
     "https://*.exness.com/*",
     "https://ws.derivws.com/*"
-  ]
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
 }
 ```
 
@@ -185,9 +195,19 @@ No Exness network request is made. The extension cannot confirm that the account
 | `alarms` | Schedule the best-effort auto-lock alarm |
 | `https://*.deriv.com/*` | Show the floating panel on Deriv pages |
 | `https://*.exness.com/*` | Show the floating panel on Exness pages |
-| `https://ws.derivws.com/*` | Open the Deriv WebSocket verification connection |
+| `https://ws.derivws.com/*` | Retained for the Deriv handshake origin; Chrome match patterns do not describe `wss://` as a separate permission |
 
 The extension does **not** request `tabs`, `scripting`, `cookies`, `webRequest`, `downloads`, `management`, `<all_urls>` or any trading permission. Content scripts run at `document_idle` in the top frame and add a panel. They do not scrape the broker UI, click broker controls, or modify broker data.
+
+## Message boundary
+
+The background worker accepts these message types:
+
+- Feed: `GET_SIGNALS`
+- Vault: `GET_STATE`, `CREATE_VAULT`, `UNLOCK_VAULT`, `LOCK_VAULT`, `RESET_VAULT`
+- Broker: `GET_BROKER_STATUS`, `LINK_DERIV`, `RETRY_DERIV`, `DISCONNECT_DERIV`, `LINK_EXNESS`, `REMOVE_ACCOUNT`
+
+Vault and broker messages are accepted only when the sender has no `tab` and, when a sender id is present, it matches this extension. A broker-page content script can request the demo feed but cannot read vault state or change a broker link. Unknown message types return a generic error.
 
 ## Content overlay
 
@@ -198,6 +218,7 @@ The extension does **not** request `tabs`, `scripting`, `cookies`, `webRequest`,
 - Appends one fixed-position host to `document.documentElement`.
 - Requests only `{ type: "GET_SIGNALS", market: "all" }`.
 - Renders at most four plans plus a link to the full board.
+- Shows direction, status, timeframe, entry, stop loss, all four take-profit levels, risk/reward, feed label, age and UTC publication time. WAIT ideas state that no levels are published.
 - Supports collapse and close.
 - Fails closed with a readable message if the worker is unavailable.
 
@@ -210,7 +231,7 @@ npm run extension:icons     # regenerate PNG icons from the vector mark
 npm run extension:package   # validate references and write dist-extension/*.zip
 ```
 
-The packaging script checks that every manifest reference exists and that no extension JavaScript calls `chrome.storage.sync`. The zip is reproducible: file timestamps are fixed.
+The packaging script checks that every manifest reference exists, that no extension JavaScript calls `chrome.storage.sync`, and that no extension JavaScript evaluates strings as code with `eval` or `new Function`. The zip is reproducible: file timestamps are fixed.
 
 The zip is suitable for manual loading/review. It is not a signed Chrome Web Store package.
 
@@ -221,22 +242,28 @@ The zip is suitable for manual loading/review. It is not a signed Chrome Web Sto
 3. Create a vault. Open `chrome.storage.local` in the service worker inspector and confirm the record contains only `version`, `kdf`, `cipher` and `updatedAt`.
 4. Link an Exness reference. Confirm the badge says **Unverified** and no network request appears in DevTools.
 5. Lock the vault. Confirm account details disappear. Unlock with a wrong passphrase; confirm the error is generic. Unlock correctly and confirm the label returns.
-6. Link a Deriv token. Confirm the token field is cleared, the account badge says **API verified**, and the stored record still has no plaintext token.
-7. Open a Deriv or Exness page. Confirm the overlay appears, does not block the broker's own controls, and closes cleanly.
-8. Reload the extension. Confirm the encrypted record remains but the vault is locked.
-9. Reset the vault. Confirm the record is removed and **No vault** returns.
+6. Link a Deriv token. Confirm the token field is cleared, the account badge says **API verified**, the session panel shows **Read-only**, and the stored record still has no plaintext token.
+7. If the token allows balance, confirm the read-only balance appears. If it does not, confirm the provider error or skipped-scope reason appears instead of a fabricated balance.
+8. Disconnect Deriv. Confirm the session panel says **Not connected**, the account label remains in the vault, and reconnecting requires the token again.
+9. Stop the service worker from `chrome://extensions`, reopen the popup, and confirm the vault is locked and the Deriv session is gone.
+10. Open a Deriv or Exness page. Confirm the overlay appears, does not block the broker's own controls, and closes cleanly.
+11. Reload the extension. Confirm the encrypted record remains but the vault is locked.
+12. Reset the vault. Confirm the record is removed and **No vault** returns.
 
 ## Limitations
 
 - The feed is a bundled demo snapshot. There is no live signal transport, push channel or freshness service.
 - The extension is not audited and not distributed through a browser store.
 - Exness is not integrated.
-- Deriv API availability, app ID permissions and token scopes are unverified for production.
+- Deriv API availability, app ID permissions, token scopes and balance authorization are unverified for production.
 - The vault protects data at rest. It cannot protect an unlocked session from a compromised browser profile.
+- Chrome match patterns do not model WebSocket permissions; the Deriv host permission is retained but unverified.
 - Firefox and Safari are not supported targets.
 
 ## Related
 
 - [Deriv and Exness integration limits](broker-integrations.md)
 - [Security policy](../SECURITY.md)
+- [Signal feed and dashboard](signal-feed.md)
+- [Production verification](production-checklist.md)
 - [Project setup](../README.md)

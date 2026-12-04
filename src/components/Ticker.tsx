@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
 import { ALL_SIGNALS, MARKETS } from "../data/markets";
-import { statusLabel } from "../utils/format";
+import { statusLabel, statusTone } from "../utils/format";
 import { cn } from "../utils/cn";
 
 export function Ticker() {
   const latest = [...ALL_SIGNALS]
-    .sort((a, b) => a.minutesAgo - b.minutesAgo)
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
     .slice(0, 8);
 
   return (
@@ -17,18 +17,28 @@ export function Ticker() {
       <div className="ticker-track">
         {latest.map((signal) => {
           const market = MARKETS[signal.market];
-          const tone = signal.status === "sl" ? "loss" : "win";
+          const tone = statusTone(signal.status);
           return (
             <Link
               key={signal.id}
               to={`/signals/${market.slug}#signal-board`}
               className="ticker-item"
             >
-              <span className={cn("side-badge", `side-badge--${signal.side.toLowerCase()}`)}>
-                {signal.side}
+              <span
+                className={cn(
+                  "side-badge",
+                  `side-badge--${signal.direction.toLowerCase()}`,
+                )}
+              >
+                {signal.direction}
               </span>
               <strong>{signal.symbol}</strong>
-              <span className={cn("ticker-status", `ticker-status--${tone}`)}>
+              <span
+                className={cn(
+                  "ticker-status",
+                  `ticker-status--${tone === "loss" ? "loss" : "win"}`,
+                )}
+              >
                 {statusLabel(signal.status)}
               </span>
             </Link>

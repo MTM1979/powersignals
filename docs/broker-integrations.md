@@ -5,14 +5,15 @@ Powersignals deliberately implements two different levels of broker support. Nei
 | Capability | Deriv | Exness |
 | --- | --- | --- |
 | Account label stored | Yes | Yes |
-| Network verification | Yes, one `authorize` call | **No** |
-| Balance / equity | No | No |
+| Network verification | Yes, `authorize` | **No** |
+| Read-only balance | Yes, when the token allows it | No |
 | Positions / orders | No | No |
 | Trade execution | No | No |
 | Withdrawals / transfers | No | No |
 | Password requested | No | No |
-| Storage | Encrypted local vault | Encrypted local vault |
-| UI label | API verified | **Unverified local reference** |
+| Reconnect | Bounded retries with the in-memory token | Not applicable |
+| Storage | Encrypted local vault; token in worker memory only | Encrypted local vault |
+| UI label | API verified · read-only | **Unverified local reference** |
 
 ## Deriv
 
@@ -27,20 +28,25 @@ shape validation (6-128 chars, no whitespace)
         v
 wss://ws.derivws.com/websockets/v3?app_id=1089
         |
-        |  { "authorize": "<token>" }
+        |  { "authorize": "<token>", "req_id": 1 }
         v
 authorize response
         |
-        +-- error -> show provider message, keep nothing
+        +-- error -> show provider message; no session; drop token
         |
-        `-- account label -> seal label in vault; discard token; close socket
+        `-- account label -> keep token in worker memory only
+                              |
+                              |  { "balance": 1, "subscribe": 1, "req_id": 2 }
+                              v
+                         balance response -> display read-only amount
+                         provider error   -> display read-only error
 ```
 
-The exact implementation is in [`extension/lib/brokers.js`](../extension/lib/brokers.js). The token is a local variable and is not included in the returned account object or any log. The popup clears its form field on success.
+The implementation is in [`extension/lib/brokers.js`](../extension/lib/brokers.js). The token is a local variable and is not included in the account object, status snapshot, logs or message responses.
 
 ### What is stored
 
-On success:
+On success the encrypted vault contains only the account label:
 
 ```json
 {
@@ -54,21 +60,31 @@ On success:
 }
 ```
 
-This object is inside the AES-GCM ciphertext. The token is not part of it.
+The token is not part of this object. It lives only in the background service worker's memory while the session is connected and is dropped on disconnect, vault lock, worker restart or failed authorization.
+
+### Read-only session
+
+- The popup shows connection state (`connected`, `connecting`, `reconnecting`, `error`, `disconnected`), the account label, the optional balance, token scopes when returned, the last provider error and a disconnect control.
+- The balance request uses `subscribe: 1`. Only the latest balance is displayed; the app does not keep a balance history.
+- If the token advertises scopes and neither `read` nor `trade` is present, the balance request is skipped and the reason is shown.
+- If scopes are absent, the balance request may be attempted. A provider error is displayed; it never implies trading permission.
+- Unexpected socket closes retry after 1 s, 3 s and 8 s. After those attempts the session enters `error` and offers a manual retry while the token remains in worker memory. Disconnecting, locking or restarting the worker drops it.
+- The extension sends no order, position, statement, transfer or withdrawal request.
 
 ### Verification caveats
 
 - **The app ID is a demo identifier.** `1089` is a public/demo ID used for this project. It is not a production app registration, an API partnership or a guarantee of availability. Deriv may rate-limit, restrict or change it.
-- **Real API behavior is not exercised by the test suite.** Unit tests use a fake WebSocket. The project does not claim that the endpoint, app ID, token format or response shape is currently valid for production. Verify against Deriv's current API documentation and terms before relying on it.
-- **Token scopes are not inspected.** The extension only calls `authorize`. It does not check whether the token also permits trading, payments or other scopes. Use the narrowest scope available, preferably read-only, and revoke the token when finished.
+- **Real API behavior is not exercised by the test suite.** Unit tests use a fake WebSocket. The project does not claim that the endpoint, app ID, token format, scope response or balance behavior is currently valid for production. Verify against Deriv's current API documentation and terms before relying on it.
+- **Scopes are not fully enforced.** The extension reads `scopes` when Deriv returns them and avoids the balance request when the scope list clearly excludes read/trade. It does not enumerate every possible scope, and a successful `authorize` is not proof that a token is safe or read-only. Use the narrowest scope available and revoke the token when finished.
 - **The token is visible in transit.** WebSocket uses TLS, but the token is sent to Deriv as part of the authorization message. That is inherent to the API; the extension does not add any other network destination.
-- **Timeout and error handling are best-effort.** A 12-second timeout closes the socket. Provider error messages are shown after trimming and length limiting; they are not interpreted as account advice.
+- **Timeout and error handling are best-effort.** A 12-second authorization timeout and 8-second balance timeout close or surface the failure. Provider messages are trimmed and length-limited; they are not interpreted as account advice.
 - **No account ownership proof beyond the token.** A successful `authorize` proves that Deriv accepted the token. It does not prove that the person using the extension owns the underlying account.
+- **WebSocket host permission is unverified.** Chrome match patterns describe HTTP(S) origins. The manifest retains `https://ws.derivws.com/*` for the handshake origin, but this is not a verified WebSocket permission model.
 - **No production signature or store review.** The extension is loaded unpacked. Inspect the source before granting permissions.
 
 ### Why a token instead of a password
 
-A broker password would grant far more access than this extension needs and cannot be safely limited. An API token is revocable, can be scoped by the provider, and is discarded after one verification call. The popup explicitly says never to paste a password.
+A broker password would grant far more access than this extension needs and cannot be safely limited. An API token is revocable, can be scoped by the provider, and can be dropped when the session ends. The popup explicitly says never to paste a password.
 
 ## Exness
 
@@ -108,24 +124,27 @@ Both paths:
 - Require an unlocked vault before changing a link.
 - Leave every order to the user in the broker's own interface.
 
-The extension has **no order-entry API, no trading permission request and no automation loop**. Copying a plan is a text action, not an order.
+The extension has **no order-entry API, no trading permission request and no automation loop**. Copying a plan is a text action, not an order. A balance read is not trading permission.
 
 ## Test coverage and what it does not prove
 
 The automated suite covers:
 
-- Ciphertext contains no plaintext account marker or passphrase.
+- Ciphertext contains no plaintext account marker, passphrase or Deriv token.
 - Wrong passphrase and tampered ciphertext are rejected.
 - Resealing uses a fresh IV.
 - Deriv success, provider error, unreadable response, timeout and malformed token paths.
-- The background rejects broker changes while locked.
+- Deriv balance subscription, missing-scope handling, balance provider errors and disconnect.
+- Bounded reconnection after an unexpected close, and retry refusal once the token is gone.
+- The background rejects broker changes while locked and rejects vault/broker messages from content scripts or foreign senders.
 - Exness accepts only the documented local format.
-- The manifest references only existing files and never uses synced storage.
+- The manifest references only existing files, uses minimal permissions, sets a self-only CSP, never uses synced storage and does not evaluate strings as code.
 
 It does **not** prove:
 
 - That Deriv currently accepts app ID `1089`.
 - That a real Deriv account can be authorized with a given token scope.
+- That balance is available for a given token or region.
 - That any Exness API exists or is permitted.
 - That the extension is free of browser-level vulnerabilities.
 - That the sample signals are profitable or suitable for any person.

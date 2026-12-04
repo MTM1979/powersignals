@@ -330,6 +330,11 @@ p {
   background: #fb7185;
 }
 
+.side--wait {
+  color: #3a2604;
+  background: #fbbf24;
+}
+
 .tf {
   padding: 1px 5px;
   border-radius: 4px;
@@ -357,9 +362,24 @@ p {
   color: var(--negative);
 }
 
+.signal-status--neutral {
+  color: var(--muted-2);
+}
+
+.signal-wait {
+  margin-top: 7px;
+  padding: 5px 7px;
+  border-left: 2px solid rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.05);
+  font-size: 9px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .signal-levels {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px 10px;
   margin-top: 7px;
 }
 
@@ -668,6 +688,100 @@ p {
 .account-mode {
   font-size: 8.5px;
   color: var(--muted-2);
+}
+
+/* ---------- Broker session ---------- */
+
+.connection {
+  margin-top: 9px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(148, 163, 184, 0.03);
+}
+
+.connection--connected {
+  border-color: rgba(52, 211, 153, 0.22);
+}
+
+.connection--error {
+  border-color: rgba(251, 113, 133, 0.25);
+}
+
+.connection-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.connection-head strong {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.connection-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.connection--connected .connection-dot {
+  background: var(--positive);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.12);
+}
+
+.connection--connecting .connection-dot,
+.connection--reconnecting .connection-dot {
+  background: var(--warning);
+  animation: connection-pulse 1.2s ease-in-out infinite;
+}
+
+.connection--error .connection-dot {
+  background: var(--negative);
+}
+
+@keyframes connection-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.connection-readonly {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 7.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.connection-detail,
+.connection-warning,
+.connection-balance {
+  margin-top: 5px;
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.connection-balance {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.connection-warning {
+  color: var(--warning);
+}
+
+.connection-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 /* ---------- Vault actions ---------- */

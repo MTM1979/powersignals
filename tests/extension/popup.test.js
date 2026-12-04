@@ -19,7 +19,7 @@ const EMPTY_STATE = {
   autoLockMinutes: 30,
 };
 
-function installChrome(state) {
+function installChrome(state, signals = SIGNALS.slice(0, 2)) {
   let current = structuredClone(state);
   const messages = [];
 
@@ -37,7 +37,7 @@ function installChrome(state) {
         if (message.type === "GET_SIGNALS") {
           callback({
             ok: true,
-            signals: SIGNALS.slice(0, 2),
+            signals,
             marketLabels: MARKET_LABELS,
             appUrl: "http://127.0.0.1:5173",
             boardPath: "/signals/forex#signal-board",
@@ -89,6 +89,9 @@ describe("popup", () => {
     expect(messages.some((message) => message.type === "GET_SIGNALS")).toBe(true);
     expect(document.querySelector(".signal-row")).not.toBeNull();
     expect(document.querySelector("#vault-chip").textContent).toBe("No vault");
+    expect(document.getElementById("view").textContent).toContain("TP4");
+    expect(document.getElementById("view").textContent).toContain("R/R");
+    expect(document.getElementById("view").textContent).toMatch(/UTC/);
     expect(
       document.getElementById("open-app").getAttribute("href"),
     ).toBe("http://127.0.0.1:5173/signals/forex#signal-board");
@@ -98,6 +101,20 @@ describe("popup", () => {
       "Create a local vault",
     );
     expect(document.getElementById("view").textContent).not.toContain("null");
+  });
+
+  it("renders a WAIT idea without invented levels", async () => {
+    installChrome(EMPTY_STATE, SIGNALS);
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    const wait = [...document.querySelectorAll(".signal-row")].find((row) =>
+      row.getAttribute("aria-label").includes("WAIT"),
+    );
+    expect(wait).toBeTruthy();
+    expect(wait.textContent).toMatch(/Watching brief only/i);
+    expect(wait.textContent).not.toMatch(/\d+\.\d{2,5}/);
   });
 
   it("creates the vault through the background and returns to the broker links", async () => {
@@ -144,5 +161,115 @@ describe("popup", () => {
     );
     expect(document.getElementById("vault-chip").textContent).toBe("Locked");
     expect(document.getElementById("view").textContent).not.toContain("null");
+  });
+
+  it("shows a read-only Deriv session with identity, balance and disconnect", async () => {
+    installChrome({
+      ...EMPTY_STATE,
+      hasVault: true,
+      unlocked: true,
+      accounts: {
+        deriv: {
+          broker: "deriv",
+          accountId: "CR-DEMO-1",
+          currency: "USD",
+          accountType: "demo",
+          server: null,
+          mode: "api-verified",
+          verified: true,
+          verifiedAt: "2026-01-01T00:00:00.000Z",
+        },
+        exness: null,
+      },
+      deriv: {
+        broker: "deriv",
+        state: "connected",
+        account: {
+          broker: "deriv",
+          accountId: "CR-DEMO-1",
+          currency: "USD",
+          accountType: "demo",
+        },
+        balance: { amount: 250.5, currency: "USD", updatedAt: "2026-01-01T00:00:00.000Z" },
+        balanceError: null,
+        scopes: ["read"],
+        readOnly: true,
+        tradingEnabled: false,
+        connectedAt: "2026-01-01T00:00:00.000Z",
+        lastMessageAt: "2026-01-01T00:00:00.000Z",
+        attempts: 0,
+        canRetry: false,
+        error: null,
+      },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    document.querySelector('[data-tab="accounts"]').click();
+    const view = document.getElementById("view");
+    expect(view.textContent).toContain("Deriv session · Connected");
+    expect(view.textContent).toContain("Balance 250.5 USD");
+    expect(view.textContent).toContain("Read-only");
+    expect(view.textContent).toContain("Token scopes: read");
+    expect(view.textContent).not.toContain("null");
+    expect(
+      [...view.querySelectorAll("button")].some(
+        (button) => button.textContent === "Disconnect",
+      ),
+    ).toBe(true);
+  });
+
+  it("shows a retry control when a Deriv session can reconnect", async () => {
+    installChrome({
+      ...EMPTY_STATE,
+      hasVault: true,
+      unlocked: true,
+      accounts: {
+        deriv: {
+          broker: "deriv",
+          accountId: "CR-DEMO-1",
+          currency: "USD",
+          accountType: "demo",
+          mode: "api-verified",
+          verified: true,
+          verifiedAt: "2026-01-01T00:00:00.000Z",
+        },
+        exness: null,
+      },
+      deriv: {
+        broker: "deriv",
+        state: "error",
+        account: {
+          broker: "deriv",
+          accountId: "CR-DEMO-1",
+          currency: "USD",
+          accountType: "demo",
+        },
+        balance: null,
+        balanceError: null,
+        scopes: ["read"],
+        readOnly: true,
+        tradingEnabled: false,
+        connectedAt: null,
+        lastMessageAt: null,
+        attempts: 3,
+        canRetry: true,
+        error: "The Deriv connection was lost and the retry limit was reached.",
+      },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    document.querySelector('[data-tab="accounts"]').click();
+    const view = document.getElementById("view");
+    expect(view.textContent).toContain("Connection error");
+    expect(view.textContent).toMatch(/retry limit was reached/i);
+    expect(
+      [...view.querySelectorAll("button")].some(
+        (button) => button.textContent === "Retry connection",
+      ),
+    ).toBe(true);
   });
 });

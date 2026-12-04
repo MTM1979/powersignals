@@ -61,6 +61,11 @@ export function validateExtension(directory, manifest) {
         `${relative(process.cwd(), file).split(sep).join("/")} uses chrome.storage.sync`,
       );
     }
+    if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(source)) {
+      throw new Error(
+        `${relative(process.cwd(), file).split(sep).join("/")} evaluates strings as code`,
+      );
+    }
   }
 
   return { referenced: [...referenced] };

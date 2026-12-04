@@ -2,7 +2,8 @@ import type { SignalStatus, Unit } from "../data/types";
 
 const priceFormatters = new Map<number, Intl.NumberFormat>();
 
-export function formatPrice(value: number, precision: number): string {
+export function formatPrice(value: number | null | undefined, precision: number): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   let formatter = priceFormatters.get(precision);
   if (!formatter) {
     formatter = new Intl.NumberFormat("en-US", {
@@ -13,6 +14,12 @@ export function formatPrice(value: number, precision: number): string {
     priceFormatters.set(precision, formatter);
   }
   return formatter.format(value);
+}
+
+export function formatRiskReward(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? `${value.toFixed(1)}R`
+    : "—";
 }
 
 export function formatSigned(value: number, unit: Unit, precision = 1): string {
@@ -45,6 +52,14 @@ export function formatMinutesAgo(minutes: number): string {
   if (minutes < 60) return `${Math.round(minutes)}m ago`;
   if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h ago`;
   return `${Math.round(minutes / (60 * 24))}d ago`;
+}
+
+/** Age is always derived from the UTC publication instant at render time. */
+export function formatSignalAge(publishedAt: string, now = Date.now()): string {
+  const published = Date.parse(publishedAt);
+  if (Number.isNaN(published)) return "unknown age";
+  const minutes = Math.max(0, (now - published) / 60_000);
+  return formatMinutesAgo(minutes);
 }
 
 export function formatUtcTime(iso: string): string {
@@ -81,17 +96,38 @@ export function statusLabel(status: SignalStatus): string {
       return "TP4 reached";
     case "sl":
       return "Stopped out";
+    case "closed":
+      return "Closed";
+    case "cancelled":
+      return "Cancelled";
+    case "expired":
+      return "Expired";
   }
 }
 
-export function statusTone(status: SignalStatus): "active" | "win" | "loss" {
+export function statusTone(
+  status: SignalStatus,
+): "active" | "win" | "loss" | "neutral" {
   if (status === "active") return "active";
-  return status === "sl" ? "loss" : "win";
+  if (status === "sl") return "loss";
+  if (status === "cancelled" || status === "expired" || status === "closed") {
+    return "neutral";
+  }
+  return "win";
 }
 
 export function targetsReached(status: SignalStatus): number {
-  if (status === "active" || status === "sl") return 0;
-  return Number(status.slice(2));
+  if (status === "tp1") return 1;
+  if (status === "tp2") return 2;
+  if (status === "tp3") return 3;
+  if (status === "tp4") return 4;
+  return 0;
+}
+
+export function modeLabel(mode: "demo" | "delayed" | "live"): string {
+  if (mode === "live") return "Live";
+  if (mode === "delayed") return "Delayed";
+  return "Demo";
 }
 
 export function unitSuffix(unit: Unit): string {

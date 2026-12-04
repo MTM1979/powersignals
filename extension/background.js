@@ -1,5 +1,5 @@
 import { APP_BOARD_PATH, APP_URL, AUTO_LOCK_MINUTES } from "./lib/config.js";
-import { validateDerivToken, validateExnessReference } from "./lib/brokers.js";
+import { DerivConnection, validateExnessReference } from "./lib/brokers.js";
 import {
   createVaultRecord,
   emptyVaultData,
@@ -15,6 +15,21 @@ import {
 import { MARKET_LABELS, getSignals } from "./lib/signals.js";
 
 const AUTO_LOCK_ALARM = "powersignals-auto-lock";
+const AUTO_LOCK_MS = AUTO_LOCK_MINUTES * 60_000;
+
+const SENSITIVE_REQUESTS = new Set([
+  "GET_STATE",
+  "GET_BROKER_STATUS",
+  "CREATE_VAULT",
+  "UNLOCK_VAULT",
+  "LOCK_VAULT",
+  "RESET_VAULT",
+  "LINK_DERIV",
+  "RETRY_DERIV",
+  "DISCONNECT_DERIV",
+  "LINK_EXNESS",
+  "REMOVE_ACCOUNT",
+]);
 
 /**
  * Content scripts only need the message router. Keep the encrypted record out
@@ -31,9 +46,47 @@ try {
 
 /** In-memory unlocked session. Never persisted. */
 let session = null;
+/** In-memory Deriv session. The token is never written to storage. */
+let deriv = null;
 
 function error(message) {
   return { ok: false, error: message };
+}
+
+function disconnectedStatus() {
+  return {
+    broker: "deriv",
+    state: "disconnected",
+    account: null,
+    balance: null,
+    balanceError: null,
+    scopes: [],
+    readOnly: true,
+    tradingEnabled: false,
+    connectedAt: null,
+    lastMessageAt: null,
+    attempts: 0,
+    canRetry: false,
+    error: null,
+  };
+}
+
+function brokerStatus() {
+  return deriv ? deriv.getStatus() : disconnectedStatus();
+}
+
+function getDeriv() {
+  if (!deriv) {
+    deriv = new DerivConnection();
+  }
+  return deriv;
+}
+
+function closeDeriv() {
+  if (deriv) {
+    deriv.disconnect();
+    deriv = null;
+  }
 }
 
 function publicAccount(account) {
@@ -50,7 +103,23 @@ function publicAccount(account) {
   };
 }
 
+function sessionExpired() {
+  return Boolean(session && Date.now() > session.expiresAt);
+}
+
+function requireUnlocked() {
+  if (sessionExpired()) {
+    lockSession();
+    throw new Error("The vault session expired. Unlock it again.");
+  }
+  if (!session) {
+    throw new Error("Unlock the vault before changing a broker link.");
+  }
+  return session;
+}
+
 async function getState() {
+  if (sessionExpired()) lockSession();
   const record = await readVaultRecord();
   return {
     ok: true,
@@ -65,6 +134,8 @@ async function getState() {
         : { deriv: null, exness: null },
       updatedAt: record?.updatedAt ?? null,
       autoLockMinutes: AUTO_LOCK_MINUTES,
+      expiresAt: session ? new Date(session.expiresAt).toISOString() : null,
+      deriv: brokerStatus(),
     },
   };
 }
@@ -81,39 +152,77 @@ function clearAutoLock() {
 
 function lockSession() {
   session = null;
+  closeDeriv();
   clearAutoLock();
 }
 
-function requireUnlocked() {
-  if (!session) {
-    throw new Error("Unlock the vault before changing a broker link.");
-  }
-  return session;
-}
-
-async function persistSession() {
-  const record = await readVaultRecord();
-  if (!record) throw new Error("The vault record is missing. Reset and create it again.");
-  const next = await resealVaultRecord(record, session.key, session.data);
-  await writeVaultRecord(next);
+function touchSession() {
+  if (!session) return;
+  session.expiresAt = Date.now() + AUTO_LOCK_MS;
   scheduleAutoLock();
 }
 
-async function handleMessage(message) {
-  if (!message || typeof message.type !== "string") {
+async function persistSession() {
+  requireUnlocked();
+  const record = await readVaultRecord();
+  if (!record) {
+    throw new Error("The vault record is missing. Reset and create it again.");
+  }
+  const next = await resealVaultRecord(record, session.key, session.data);
+  await writeVaultRecord(next);
+  touchSession();
+}
+
+async function storeDerivAccount(account) {
+  if (!session || sessionExpired() || !account) return false;
+  session.data.accounts.deriv = account;
+  await persistSession();
+  return true;
+}
+
+function allowedSender(sender) {
+  if (sender?.id && globalThis.chrome?.runtime?.id && sender.id !== chrome.runtime.id) {
+    return false;
+  }
+  return true;
+}
+
+function requireExtensionPage(sender) {
+  // Content scripts carry a tab. Vault and broker-session messages must come
+  // from the extension's own popup, never from a broker page.
+  return !sender?.tab;
+}
+
+async function handleMessage(message, sender = {}) {
+  if (!message || typeof message.type !== "string" || message.type.length > 40) {
     return error("Unknown request.");
+  }
+  if (!allowedSender(sender)) {
+    return error("This sender is not allowed to use the extension.");
+  }
+  if (SENSITIVE_REQUESTS.has(message.type) && !requireExtensionPage(sender)) {
+    return error("This request is only available in the extension popup.");
   }
 
   switch (message.type) {
     case "GET_STATE":
       return getState();
 
+    case "GET_BROKER_STATUS":
+      return { ok: true, broker: brokerStatus() };
+
     case "GET_SIGNALS": {
       const market = typeof message.market === "string" ? message.market : "all";
       if (market !== "all" && !(market in MARKET_LABELS)) {
         return error("Unknown market.");
       }
-      return { ok: true, signals: getSignals(market), marketLabels: MARKET_LABELS, appUrl: APP_URL, boardPath: APP_BOARD_PATH };
+      return {
+        ok: true,
+        signals: getSignals(market),
+        marketLabels: MARKET_LABELS,
+        appUrl: APP_URL,
+        boardPath: APP_BOARD_PATH,
+      };
     }
 
     case "CREATE_VAULT": {
@@ -129,7 +238,11 @@ async function handleMessage(message) {
           emptyVaultData(),
         );
         await writeVaultRecord(created.record);
-        session = { key: created.key, data: created.data };
+        session = {
+          key: created.key,
+          data: created.data,
+          expiresAt: Date.now() + AUTO_LOCK_MS,
+        };
         scheduleAutoLock();
         return getState();
       } catch {
@@ -142,7 +255,11 @@ async function handleMessage(message) {
       if (!record) return error("No vault exists yet. Create one first.");
       try {
         const unlocked = await unlockVaultRecord(record, message.passphrase);
-        session = { key: unlocked.key, data: unlocked.data };
+        session = {
+          key: unlocked.key,
+          data: unlocked.data,
+          expiresAt: Date.now() + AUTO_LOCK_MS,
+        };
         scheduleAutoLock();
         return getState();
       } catch {
@@ -156,8 +273,8 @@ async function handleMessage(message) {
     }
 
     case "RESET_VAULT": {
-      await clearVaultRecord();
       lockSession();
+      await clearVaultRecord();
       return getState();
     }
 
@@ -168,13 +285,49 @@ async function handleMessage(message) {
         return error(err.message);
       }
 
-      const result = await validateDerivToken(message.token);
+      const connection = getDeriv();
+      const result = await connection.connect(message.token);
       if (!result.ok) return error(result.error);
 
-      session.data.accounts.deriv = result.account;
-      await persistSession();
+      try {
+        const stored = await storeDerivAccount(result.account);
+        if (!stored) {
+          connection.disconnect();
+          return error("The vault locked before the Deriv session could be saved.");
+        }
+      } catch {
+        connection.disconnect();
+        return error("The Deriv session could not be sealed into the vault.");
+      }
+
       return getState();
     }
+
+    case "RETRY_DERIV": {
+      try {
+        requireUnlocked();
+      } catch (err) {
+        return error(err.message);
+      }
+      const connection = getDeriv();
+      const result = await connection.retry();
+      if (!result.ok) return error(result.error);
+      try {
+        const stored = await storeDerivAccount(result.account);
+        if (!stored) {
+          connection.disconnect();
+          return error("The vault locked before the Deriv session could be saved.");
+        }
+      } catch {
+        connection.disconnect();
+        return error("The reconnected Deriv session could not be saved.");
+      }
+      return getState();
+    }
+
+    case "DISCONNECT_DERIV":
+      closeDeriv();
+      return getState();
 
     case "LINK_EXNESS": {
       try {
@@ -203,6 +356,7 @@ async function handleMessage(message) {
       if (message.broker !== "deriv" && message.broker !== "exness") {
         return error("Unknown broker.");
       }
+      if (message.broker === "deriv") closeDeriv();
       session.data.accounts[message.broker] = null;
       await persistSession();
       return getState();
@@ -213,8 +367,8 @@ async function handleMessage(message) {
   }
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  handleMessage(message)
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  handleMessage(message, sender)
     .then(sendResponse)
     .catch(() => {
       sendResponse(error("The request could not be completed."));

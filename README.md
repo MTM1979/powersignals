@@ -2,12 +2,12 @@
 
 Powersignals is an original seven-page signal desk and a privacy-first Chromium companion for Deriv and Exness. It is built with Vite, React, TypeScript and plain Manifest V3 extension code. No third-party artwork, logos, templates or page copy are bundled.
 
-> **Demo project.** Every signal, status and performance figure is illustrative sample data. This is not a live signal service, a brokerage, an execution system or financial advice.
+> **Demo project.** Every signal, status and performance figure is illustrative sample data unless you configure and verify your own feed. This is not a live signal service, a brokerage, an execution system or financial advice.
 
 The web app and extension are deliberately separate:
 
-- The **web app** presents five market desks and two browser-bot pages with a consistent navigation shell.
-- The **extension** sits beside Deriv or Exness in Chromium browsers. It stores broker labels in a local encrypted vault, surfaces the bundled demo plans, and copies a complete plan. It never places an order.
+- The **web app** presents five market desks and two browser-bot pages with a consistent navigation shell. Each signal desk embeds an interactive dashboard with search, filters, sort, risk/reward, UTC age, status, direction and an explicit demo/delayed/live label.
+- The **extension** sits beside Deriv or Exness in Chromium browsers. It stores broker labels in a local encrypted vault, opens a read-only Deriv session when a token is supplied, shows the bundled demo plans, and copies a complete plan. It never places an order.
 
 ---
 
@@ -33,7 +33,7 @@ npm run build
 npm run preview
 ```
 
-The built app is written to `dist/`. It uses client-side routing, so a static host must rewrite unknown paths to `index.html`.
+The built app is written to `dist/`. It uses client-side routing, so a static host must rewrite unknown paths to `index.html`. See [deployment](docs/deployment.md).
 
 ## The seven pages
 
@@ -47,7 +47,25 @@ The built app is written to `dist/`. It uses client-side routing, so a static ho
 | `/trading-bots/gold-silver` | Metals browser companion |
 | `/trading-bots/forex` | Forex browser companion |
 
-There are no additional product routes. `/` and unknown paths redirect to `/signals/forex`.
+There are no additional product routes. `/` and unknown paths redirect to `/signals/forex`. Dashboard functionality is embedded in the five signal desks, not added as an eighth page.
+
+## Signals and dashboard
+
+Every surfaced signal has one canonical shape:
+
+- Symbol and market desk
+- Direction: `BUY`, `SELL` or `WAIT`
+- Entry, explicit stop loss and four ordered take-profit levels for directional plans
+- No invented levels for a `WAIT` idea
+- Timeframe, UTC publication time and live age
+- Status: `active`, `tp1`–`tp4`, `sl`, `closed`, `cancelled` or `expired`
+- Risk/reward, source, note and a demo/delayed/live feed label
+
+The dashboard adds KPI counts, search, timeframe/direction/symbol/status filters, sorting, loading/error/empty states and a detail dialog. Invalid or duplicate feed entries are rejected with a reason rather than repaired silently.
+
+Without configuration the app uses a deterministic **demo** feed. To use your own static JSON feed, copy `.env.example` and set `VITE_SIGNAL_FEED_URL` plus `VITE_SIGNAL_FEED_MODE`. A remote feed must be HTTPS and is limited to 1 MB. Vite inlines these values into the public bundle, so never put a secret in a `VITE_*` variable.
+
+Full contract and rules: [`docs/signal-feed.md`](docs/signal-feed.md).
 
 ## Browser companion
 
@@ -73,7 +91,7 @@ The zip is written to `dist-extension/`. It is a source archive for manual insta
 
 | Broker | What happens | Stored in the vault | Verification |
 | --- | --- | --- | --- |
-| **Deriv** | A pasted API token is sent once to Deriv's public WebSocket API to check it. The token is discarded immediately. | Account label, currency, account type and verification timestamp | API-verified when Deriv returns an `authorize` response |
+| **Deriv** | A pasted API token authorizes a read-only WebSocket session. The token stays in the background worker's memory only. The account label is sealed in the vault. If the token advertises a read/trade scope, the session subscribes to the balance; the result is displayed as read-only. Unexpected disconnects retry a bounded number of times. | Account label, currency, account type and verification timestamp | API-verified when Deriv returns an `authorize` response |
 | **Exness** | An account number and optional server label are validated locally. No network request is made. | Account number and server label | **Unverified local reference only** |
 
 The popup and overlay label the two paths differently. Exness is never presented as API-connected.
@@ -81,24 +99,29 @@ The popup and overlay label the two paths differently. Exness is never presented
 ### What the extension cannot do
 
 - Place, modify, close, copy or size an order
-- Read a balance, equity, positions, statements or trade history
-- Move funds, request withdrawals or request a broker password
-- Trade automatically or run a strategy without a manual confirmation
+- Transfer funds, request withdrawals or request a broker password
+- Read positions, statements, trade history or account settings
+- Automatically trade or run a strategy without a manual confirmation
 - Verify an Exness account or authenticate with Exness
+- Prove that a token belongs to the person using the extension
 - Provide a production guarantee for any broker API
 
-The extension has no trading permissions and no order-entry code.
+The extension has no trading permissions and no order-entry code. It can read the Deriv account balance only when the authorized token allows it; it never assumes trading permission from a successful login.
 
 ## Security model
 
 - **Local-only storage.** The vault record is written to `chrome.storage.local`. The extension never calls `chrome.storage.sync`.
 - **Encryption at rest.** PBKDF2-SHA-256 with 310,000 iterations derives an AES-256 key; AES-256-GCM encrypts the vault payload with a fresh 96-bit IV on every save.
-- **No stored secrets.** The passphrase and derived key are never written to storage. The key exists only in the background service worker's memory and is dropped on lock, worker suspension or browser exit.
-- **Separate session boundary.** The popup asks the background worker for state; it never reads the encrypted record directly.
+- **No stored secrets.** The passphrase, derived key and Deriv token are never written to storage. The key exists only in the background service worker's memory and is dropped on lock, worker suspension or browser exit. The token is dropped on disconnect, lock, worker restart or a failed authorization.
+- **Read-only broker session.** The extension subscribes only to `balance`. It has no order, position, transfer or withdrawal request.
+- **Separate session boundary.** The popup asks the background worker for state; it never reads the encrypted record directly. Vault and broker messages are accepted only from extension pages, not from broker-page content scripts or foreign senders.
 - **Restricted storage access.** Where supported, `chrome.storage.local.setAccessLevel` limits the vault to trusted extension contexts so content scripts cannot read it.
+- **No remote code.** Manifest V3, a self-only extension-page CSP, no `eval`/`new Function`, no remote script imports and no runtime dependencies.
 - **Explicit reset.** Forgetting the passphrase makes the encrypted entries unrecoverable. Reset deletes the local vault and requires relinking.
 
-These measures protect data at rest in the extension profile. They do not protect against a compromised browser, a malicious profile-level actor or a user who leaves the vault unlocked. See [`docs/extension.md`](docs/extension.md) and [`SECURITY.md`](SECURITY.md).
+These measures protect data at rest in the extension profile. They do not protect against a compromised browser, malware, a malicious profile-level actor or a user who leaves the vault unlocked. Browser-local encryption cannot defeat a compromised profile.
+
+See [`SECURITY.md`](SECURITY.md) and [`docs/extension.md`](docs/extension.md).
 
 ## Broker API caveats
 
@@ -110,13 +133,27 @@ The extension connects to:
 wss://ws.derivws.com/websockets/v3?app_id=1089
 ```
 
-`1089` is a public/demo app identifier used for this demonstration. Production availability, rate limits, token scopes and terms are **not verified**. Deriv can change or reject the endpoint at any time. The extension does not inspect or enforce token scopes, so use the narrowest-scope token available and revoke it when finished. Never paste a Deriv password.
+`1089` is a public/demo app identifier used for this demonstration. Production availability, rate limits, token scopes and terms are **not verified**. Deriv can change or reject the endpoint at any time. The extension sends `authorize` and, when authorized, a `balance` subscription. It does not inspect or enforce every token scope, does not assume that a token can trade, and never sends a trade request. Use the narrowest-scope token available and revoke it when finished. Never paste a Deriv password.
+
+The extension manifest retains a host permission for `https://ws.derivws.com/*`. Chrome match patterns describe HTTP(S) origins; they are not a verified WebSocket permission model. Treat the permission as part of the unverified demonstration, not as a production guarantee.
 
 ### Exness
 
 No verified public retail API is assumed for this use case. The Exness flow is a local account label, not an integration. The extension cannot confirm that the account exists, belongs to the user or is connected to Exness. All Exness surfaces are marked **unverified**.
 
 Full details: [`docs/broker-integrations.md`](docs/broker-integrations.md).
+
+## Documentation
+
+- [Signal feed and dashboard contract](docs/signal-feed.md)
+- [Browser companion architecture](docs/extension.md)
+- [Deriv and Exness integration limits](docs/broker-integrations.md)
+- [Security policy and known limitations](SECURITY.md)
+- [Deployment](docs/deployment.md)
+- [Windows 10 setup](docs/windows-10-setup.md)
+- [HTTPS and security headers](docs/https-security-headers.md)
+- [Production verification checklist](docs/production-checklist.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## Scripts
 
@@ -141,35 +178,44 @@ npm test
 The suite covers:
 
 - Rendering and navigation for all seven routes
-- The signal filters, detail dialog, FAQ accordion and setup stepper
+- The integrated dashboard: loading, error, empty, search, filters, sort, WAIT cards and the detail dialog
+- The canonical signal schema: malformed values, invalid geometry, duplicate ids/content, batch limits and future timestamps
+- Demo generation, remote feed success/failure, local cache revalidation and feed labels
 - Vault encryption, wrong-passphrase rejection, tamper detection and resealing
-- The background message flow, including locked-state enforcement
-- Deriv token verification success, error, timeout and malformed-input paths
-- Exness local-reference validation
+- The background message flow, locked-state enforcement, sender restrictions and auto-lock
+- Deriv authorization success, provider error, timeout, malformed input, balance scope handling, balance errors, disconnect and bounded reconnection
+- Exness local-reference validation and unverified labelling
 - Demo signal shape, filtering and plan formatting
-- Popup vault gating and account-state rendering
+- Popup vault gating, broker-session rendering and account-state rendering
 - The content-script shadow-DOM overlay
-- Manifest references and a guard against `chrome.storage.sync`
+- Manifest references, minimal permissions, CSP and a guard against synced storage or string-evaluated code
 
-Real Deriv network behavior is not exercised by the test suite. Provider availability and production API terms remain unverified.
+Real Deriv network behavior is not exercised by the test suite. Provider availability, app ID permissions, token scopes and production API terms remain unverified.
 
 ## Project structure
 
 ```text
-src/                 React app, seven routes, components, data and styles
+src/
+  components/        Shared app and signal UI
+  config/            Build-time environment parsing
+  data/              Desk copy and deterministic demo specs
+  pages/             The seven product pages
+  signals/           Schema, generation, storage, feed and hook layers
+  styles/            Design system and responsive rules
 extension/           Loadable Manifest V3 extension
-  lib/               Vault, storage, broker and demo-feed modules
+  lib/               Vault, storage, broker session and demo-feed modules
   popup.html/js/css  Toolbar popup
   content.js         Shadow-DOM overlay on broker pages
-  background.js      Message router, vault session and auto-lock
+  background.js      Message router, vault session, Deriv session and auto-lock
 scripts/             Icon generation, packaging and extension validation
 tests/extension/     Node/jsdom tests for extension internals
-docs/                Extension and broker integration documentation
+docs/                Feed, broker, deployment, security and setup documentation
 ```
 
 ## Data and visual assets
 
-- All signal plans, performance series and status outcomes are generated sample data. The performance series is deterministic for a given market and seed.
+- All bundled signal plans, performance series and status outcomes are generated sample data. The demo feed is deterministic for a given generation instant.
+- The optional remote feed is supplied by the operator. Its mode label is declared by that operator and is not independently verified by this app.
 - Charts, diagrams, logos and icons are original SVG/CSS work in this repository.
 - Broker names are used descriptively. No broker logo or brand asset is included.
 - The extension includes a small bundled demo snapshot, not a live feed.

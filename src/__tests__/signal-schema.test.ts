@@ -1,0 +1,173 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { ingestSignals, parseSignal } from "../signals/schema";
+
+const NOW = Date.parse("2026-01-01T12:00:00.000Z");
+
+function directional(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "PS-TEST-1001",
+    market: "forex",
+    symbol: "EUR/USD",
+    direction: "BUY",
+    timeframe: "1h",
+    entry: 1.1,
+    stopLoss: 1.09,
+    takeProfits: [1.11, 1.12, 1.13, 1.14],
+    precision: 5,
+    status: "active",
+    publishedAt: "2026-01-01T11:00:00.000Z",
+    riskReward: 3.4,
+    mode: "demo",
+    source: "Test generator",
+    note: "A complete test plan.",
+    ...overrides,
+  };
+}
+
+function wait(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "PS-TEST-1002",
+    market: "forex",
+    symbol: "USD/CAD",
+    direction: "WAIT",
+    timeframe: "1h",
+    entry: null,
+    stopLoss: null,
+    takeProfits: [],
+    precision: 5,
+    status: "active",
+    publishedAt: "2026-01-01T11:30:00.000Z",
+    riskReward: null,
+    mode: "demo",
+    source: "Test generator",
+    note: "Watching brief.",
+    ...overrides,
+  };
+}
+
+describe("signal schema", () => {
+  it("accepts a complete directional plan and drops unknown keys", () => {
+    const result = parseSignal({ ...directional(), injected: "ignore me" }, { now: NOW });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.signal).toMatchObject({
+      id: "PS-TEST-1001",
+      direction: "BUY",
+      entry: 1.1,
+      stopLoss: 1.09,
+      takeProfits: [1.11, 1.12, 1.13, 1.14],
+      mode: "demo",
+    });
+    expect(result.signal).not.toHaveProperty("injected");
+  });
+
+  it("accepts a WAIT idea only when every level is absent", () => {
+    const accepted = parseSignal(wait(), { now: NOW });
+    expect(accepted.ok).toBe(true);
+
+    const rejected = parseSignal(wait({ entry: 1.2 }), { now: NOW });
+    expect(rejected.ok).toBe(false);
+    if (rejected.ok) return;
+    expect(rejected.issues.map((item) => item.path)).toContain("entry");
+
+    const withTargets = parseSignal(wait({ takeProfits: [1.2] }), { now: NOW });
+    expect(withTargets.ok).toBe(false);
+  });
+
+  it("rejects malformed identity, direction, mode and publish time", () => {
+    const cases: Array<Record<string, unknown>> = [
+      { id: "x" },
+      { symbol: "" },
+      { direction: "HOLD" },
+      { timeframe: "2h" },
+      { status: "pending" },
+      { mode: "production" },
+      { precision: 9 },
+      { publishedAt: "not-a-date" },
+      { publishedAt: "2026-01-01T13:00:00.000Z" },
+      { riskReward: 0 },
+      { source: "" },
+    ];
+
+    for (const override of cases) {
+      const result = parseSignal(directional(override), { now: NOW });
+      expect(result.ok, JSON.stringify(override)).toBe(false);
+    }
+  });
+
+  it("rejects geometrically invalid BUY and SELL plans", () => {
+    const buyStop = parseSignal(directional({ stopLoss: 1.2 }), { now: NOW });
+    expect(buyStop.ok).toBe(false);
+
+    const buyOrder = parseSignal(
+      directional({ takeProfits: [1.12, 1.11, 1.13, 1.14] }),
+      { now: NOW },
+    );
+    expect(buyOrder.ok).toBe(false);
+
+    const sell = parseSignal(
+      directional({
+        direction: "SELL",
+        entry: 1.1,
+        stopLoss: 1.11,
+        takeProfits: [1.09, 1.08, 1.07, 1.06],
+      }),
+      { now: NOW },
+    );
+    expect(sell.ok).toBe(true);
+
+    const sellStop = parseSignal(
+      directional({
+        direction: "SELL",
+        entry: 1.1,
+        stopLoss: 1.09,
+        takeProfits: [1.09, 1.08, 1.07, 1.06],
+      }),
+      { now: NOW },
+    );
+    expect(sellStop.ok).toBe(false);
+  });
+
+  it("reports invalid entries and de-duplicates by id and content", () => {
+    const result = ingestSignals(
+      [
+        directional(),
+        directional({ symbol: "GBP/USD" }),
+        directional({ id: "PS-TEST-1003", symbol: "GBP/USD" }),
+        directional({ id: "PS-TEST-1004", symbol: "AUD/USD" }),
+        directional({ id: "PS-TEST-1005", symbol: "GBP/USD" }),
+        { id: "broken" },
+      ],
+      { now: NOW },
+    );
+
+    expect(result.error).toBeNull();
+    expect(result.signals.map((signal) => signal.id)).toEqual([
+      "PS-TEST-1001",
+      "PS-TEST-1003",
+      "PS-TEST-1004",
+    ]);
+    expect(result.duplicates).toEqual([
+      { index: 1, id: "PS-TEST-1001", reason: "id" },
+      { index: 4, id: "PS-TEST-1005", reason: "content" },
+    ]);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0]?.index).toBe(5);
+  });
+
+  it("caps oversized batches and rejects non-array payloads", () => {
+    const many = Array.from({ length: 5 }, (_, index) =>
+      directional({ id: `PS-TEST-20${index}`, symbol: `PAIR${index}` }),
+    );
+    const result = ingestSignals(many, { now: NOW, maxSignals: 2 });
+
+    expect(result.signals).toHaveLength(2);
+    expect(result.truncated).toBe(3);
+
+    const notArray = ingestSignals({ signals: many }, { now: NOW });
+    expect(notArray.error).toMatch(/array/i);
+    expect(notArray.signals).toHaveLength(0);
+  });
+});

@@ -8,7 +8,11 @@ import { SectionHeader } from "../ui/SectionHeader";
 export function BotCoverage({ bot }: { bot: BotConfig }) {
   const market = MARKETS[bot.market];
   const signals = getSignals(market)
-    .filter((signal) => signal.status === "active" || signal.status.startsWith("tp"))
+    .filter(
+      (signal) =>
+        signal.direction !== "WAIT" &&
+        (signal.status === "active" || signal.status.startsWith("tp")),
+    )
     .slice(0, 3);
 
   return (
@@ -47,9 +51,9 @@ export function BotCoverage({ bot }: { bot: BotConfig }) {
             {signals.map((signal) => (
               <div className="mini-board-row" key={signal.id}>
                 <span
-                  className={`side-badge side-badge--${signal.side.toLowerCase()}`}
+                  className={`side-badge side-badge--${signal.direction.toLowerCase()}`}
                 >
-                  {signal.side}
+                  {signal.direction}
                 </span>
                 <strong>{signal.symbol}</strong>
                 <span className="mini-board-meta">{signal.timeframe}</span>

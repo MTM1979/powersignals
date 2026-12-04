@@ -29,7 +29,8 @@ export function Coverage({ market }: { market: MarketConfig }) {
               <p>
                 The signal board is independent of any broker. The optional
                 browser companion adds a local account label and surfaces the
-                latest plans; it does not place orders or read balances.
+                latest plans; it never places orders and shows a read-only Deriv
+                balance only when the linked token allows it.
               </p>
             </div>
           </div>

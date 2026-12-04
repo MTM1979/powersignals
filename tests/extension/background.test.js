@@ -32,6 +32,7 @@ globalThis.chrome = {
     },
   },
   runtime: {
+    id: "powersignals-test",
     onMessage: {
       addListener(listener) {
         messageListeners.push(listener);
@@ -52,12 +53,16 @@ globalThis.chrome = {
 await import("../../extension/background.js");
 
 function send(message) {
+  return sendFrom(message, {});
+}
+
+function sendFrom(message, sender) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error("Background response timed out.")),
       8_000,
     );
-    messageListeners[0](message, {}, (response) => {
+    messageListeners[0](message, sender, (response) => {
       clearTimeout(timer);
       resolve(response);
     });
@@ -175,7 +180,7 @@ describe("extension background", () => {
     expect(removed.state.accounts.exness).toBeNull();
   });
 
-  it("verifies a Deriv token once and persists only the account label", async () => {
+  it("opens a read-only Deriv session and persists only the account label", async () => {
     await send({ type: "CREATE_VAULT", passphrase: PASS });
 
     const token = "deriv-background-token-123";
@@ -184,23 +189,37 @@ describe("extension background", () => {
     class FakeWebSocket {
       constructor(url) {
         this.url = url;
+        this.sent = [];
         sockets.push(this);
         queueMicrotask(() => this.onopen?.());
       }
 
       send(payload) {
-        this.sent = payload;
+        this.sent.push(payload);
+        const parsed = JSON.parse(payload);
         queueMicrotask(() => {
-          this.onmessage?.({
-            data: JSON.stringify({
-              msg_type: "authorize",
-              authorize: {
-                loginid: "CR-BACKGROUND-1",
-                currency: "USD",
-                is_virtual: 0,
-              },
-            }),
-          });
+          if (parsed.authorize) {
+            this.onmessage?.({
+              data: JSON.stringify({
+                msg_type: "authorize",
+                authorize: {
+                  loginid: "CR-BACKGROUND-1",
+                  currency: "USD",
+                  is_virtual: 0,
+                  scopes: ["read"],
+                },
+              }),
+            });
+            return;
+          }
+          if (parsed.balance) {
+            this.onmessage?.({
+              data: JSON.stringify({
+                msg_type: "balance",
+                balance: { balance: 1234.56, currency: "USD" },
+              }),
+            });
+          }
         });
       }
 
@@ -224,10 +243,26 @@ describe("extension background", () => {
         verified: true,
       });
       expect(linked.state.accounts.deriv).not.toHaveProperty("token");
+      expect(linked.state.deriv).toMatchObject({
+        state: "connected",
+        readOnly: true,
+        tradingEnabled: false,
+        scopes: ["read"],
+        balance: { amount: 1234.56, currency: "USD" },
+      });
       expect(JSON.stringify(linked)).not.toContain(token);
       expect(JSON.stringify(storedRecord())).not.toContain(token);
       expect(JSON.stringify(storedRecord())).not.toContain("CR-BACKGROUND-1");
       expect(sockets).toHaveLength(1);
+      expect(sockets[0].closed).toBeFalsy();
+      expect(sockets[0].sent.map((payload) => JSON.parse(payload))).toEqual([
+        { authorize: token, req_id: 1 },
+        { balance: 1, subscribe: 1, req_id: 2 },
+      ]);
+
+      const disconnected = await send({ type: "DISCONNECT_DERIV" });
+      expect(disconnected.state.deriv.state).toBe("disconnected");
+      expect(disconnected.state.accounts.deriv).not.toBeNull();
       expect(sockets[0].closed).toBe(true);
     } finally {
       globalThis.WebSocket = original;
@@ -259,6 +294,18 @@ describe("extension background", () => {
     expect(all.appUrl).toMatch(/^http:\/\/127\.0\.0\.1/);
     expect(all.boardPath).toBe("/signals/forex#signal-board");
 
+    for (const signal of all.signals) {
+      expect(["BUY", "SELL", "WAIT"]).toContain(signal.direction);
+      expect(signal.mode).toBe("demo");
+      expect(Number.isNaN(Date.parse(signal.publishedAt))).toBe(false);
+      if (signal.direction === "WAIT") {
+        expect(signal.entry).toBeNull();
+        expect(signal.takeProfits).toHaveLength(0);
+      } else {
+        expect(signal.takeProfits).toHaveLength(4);
+      }
+    }
+
     const forex = await send({ type: "GET_SIGNALS", market: "forex" });
     expect(forex.signals.every((signal) => signal.market === "forex")).toBe(true);
 
@@ -266,9 +313,57 @@ describe("extension background", () => {
     expect(unknown.ok).toBe(false);
   });
 
+  it("rejects vault and broker messages from content scripts or foreign senders", async () => {
+    const content = await sendFrom({ type: "GET_STATE" }, { tab: { id: 7 } });
+    expect(content.ok).toBe(false);
+    expect(content.error).toMatch(/extension popup/i);
+
+    const foreign = await sendFrom(
+      { type: "GET_BROKER_STATUS" },
+      { id: "another-extension" },
+    );
+    expect(foreign.ok).toBe(false);
+    expect(foreign.error).toMatch(/not allowed/i);
+
+    const feed = await sendFrom({ type: "GET_SIGNALS", market: "all" }, { tab: { id: 7 } });
+    expect(feed.ok).toBe(true);
+  });
+
+  it("reports a disconnected read-only broker status by default", async () => {
+    const result = await send({ type: "GET_BROKER_STATUS" });
+
+    expect(result.ok).toBe(true);
+    expect(result.broker).toMatchObject({
+      broker: "deriv",
+      state: "disconnected",
+      readOnly: true,
+      tradingEnabled: false,
+      balance: null,
+      account: null,
+      canRetry: false,
+    });
+  });
+
+  it("requires an unlocked vault and a live token for broker actions", async () => {
+    const locked = await send({
+      type: "LINK_DERIV",
+      token: "deriv-background-token-123",
+    });
+    expect(locked.ok).toBe(false);
+    expect(locked.error).toMatch(/unlock/i);
+
+    await send({ type: "CREATE_VAULT", passphrase: PASS });
+    const noToken = await send({ type: "RETRY_DERIV" });
+    expect(noToken.ok).toBe(false);
+    expect(noToken.error).toMatch(/requires the API token/i);
+  });
+
   it("rejects malformed requests without throwing", async () => {
     expect((await send(null)).ok).toBe(false);
     expect((await send({ type: "NOPE" })).ok).toBe(false);
+    expect((await send({ type: "PLACE_ORDER", symbol: "EUR/USD" })).ok).toBe(
+      false,
+    );
     expect((await send({ type: "REMOVE_ACCOUNT", broker: "elsewhere" })).ok).toBe(
       false,
     );

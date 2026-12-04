@@ -1,9 +1,13 @@
 import { APP_BOARD_PATH, APP_URL } from "./lib/config.js";
 import {
   MARKET_LABELS,
+  formatAge,
   formatPlan,
   formatPrice,
+  formatTime,
+  modeLabel,
   statusLabel,
+  statusTone,
 } from "./lib/signals.js";
 
 const view = document.getElementById("view");
@@ -25,6 +29,7 @@ const state = {
     unlocked: false,
     accounts: { deriv: null, exness: null },
     autoLockMinutes: 30,
+    deriv: null,
   },
   form: {
     passphrase: "",
@@ -98,11 +103,6 @@ function toast(message) {
   toastEl.classList.add("is-visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2600);
-}
-
-function statusTone(status) {
-  if (status === "active") return "active";
-  return status === "sl" ? "loss" : "win";
 }
 
 function vaultChipState() {
@@ -252,7 +252,7 @@ function renderSignals() {
         {},
         h("h1", { text: "Latest demo plans" }),
         h("p", {
-          text: `${state.signals.length || "—"} illustrative plans · fixed entry, stop and four targets`,
+          text: `${state.signals.length || "—"} illustrative plans · direction, entry, stop and four targets`,
         }),
       ),
     ),
@@ -270,6 +270,7 @@ function renderSignals() {
 
 function signalRow(signal) {
   const tone = statusTone(signal.status);
+  const isWait = signal.direction === "WAIT";
 
   const copy = h(
     "button",
@@ -301,11 +302,19 @@ function signalRow(signal) {
 
   return h(
     "article",
-    { class: "signal-row", attrs: { "aria-label": `${signal.symbol} ${signal.side} plan` } },
+    {
+      class: "signal-row",
+      attrs: {
+        "aria-label": `${signal.symbol} ${signal.direction} ${modeLabel(signal.mode)} plan`,
+      },
+    },
     h(
       "div",
       { class: "signal-row-top" },
-      h("span", { class: `side side--${signal.side.toLowerCase()}`, text: signal.side }),
+      h("span", {
+        class: `side side--${signal.direction.toLowerCase()}`,
+        text: signal.direction,
+      }),
       h("strong", { text: signal.symbol }),
       h("span", { class: "tf", text: signal.timeframe }),
       h("span", {
@@ -316,20 +325,59 @@ function signalRow(signal) {
     h(
       "div",
       { class: "signal-levels" },
-      h("span", {}, "Entry", h("strong", { text: formatPrice(signal.entry, signal.precision) })),
-      h("span", {}, "Stop", h("strong", { text: formatPrice(signal.stop, signal.precision) })),
       h(
         "span",
         {},
-        "TP1",
-        h("strong", { text: formatPrice(signal.targets[0], signal.precision) }),
+        "Entry",
+        h("strong", { text: formatPrice(signal.entry, signal.precision) }),
       ),
-      h("span", {}, "Updated", h("strong", { text: signal.updated })),
+      h(
+        "span",
+        {},
+        "Stop loss",
+        h("strong", { text: formatPrice(signal.stopLoss, signal.precision) }),
+      ),
+      ...[0, 1, 2, 3].map((index) =>
+        h(
+          "span",
+          {},
+          `TP${index + 1}`,
+          h("strong", {
+            text: formatPrice(signal.takeProfits[index], signal.precision),
+          }),
+        ),
+      ),
+      h(
+        "span",
+        {},
+        "R/R",
+        h("strong", {
+          text:
+            signal.riskReward == null
+              ? "—"
+              : `${signal.riskReward.toFixed(1)}R`,
+        }),
+      ),
+      h(
+        "span",
+        {},
+        "Published",
+        h("strong", { text: formatTime(signal.publishedAt) }),
+      ),
     ),
+    isWait
+      ? h("p", {
+          class: "signal-wait",
+          text: "Watching brief only. No entry, stop or target is published yet.",
+        })
+      : null,
     h(
       "div",
       { class: "signal-row-foot" },
-      h("span", { class: "signal-id", text: `${signal.id} · demo` }),
+      h("span", {
+        class: "signal-id",
+        text: `${signal.id} · ${modeLabel(signal.mode)} · ${formatAge(signal.publishedAt)}`,
+      }),
       copy,
     ),
   );
@@ -449,6 +497,126 @@ function unlockCard() {
   );
 }
 
+function derivConnectionPanel() {
+  const session = state.vault.deriv;
+  if (!session) return null;
+
+  const connectionState = session.state ?? "disconnected";
+  const labels = {
+    connected: "Connected",
+    connecting: "Connecting",
+    reconnecting: "Reconnecting",
+    error: "Connection error",
+    disconnected: "Not connected",
+  };
+  const label = labels[connectionState] ?? "Unknown";
+  const busy = connectionState === "connecting" || connectionState === "reconnecting";
+
+  const balance =
+    session.balance && Number.isFinite(session.balance.amount)
+      ? `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(
+          session.balance.amount,
+        )} ${session.balance.currency ?? ""}`.trim()
+      : null;
+
+  const actions = [];
+  if (session.canRetry && connectionState === "error") {
+    actions.push(
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--small",
+          disabled: state.busy,
+          on: {
+            click: async () => {
+              await run(async () => {
+                const result = await send({ type: "RETRY_DERIV" });
+                if (result.ok) toast("Deriv session reconnected.");
+                return result;
+              });
+            },
+          },
+        },
+        "Retry connection",
+      ),
+    );
+  }
+  if (
+    connectionState === "connected" ||
+    busy ||
+    (connectionState === "error" && session.canRetry)
+  ) {
+    actions.push(
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--small btn--ghost",
+          disabled: state.busy,
+          on: {
+            click: async () => {
+              await run(async () => {
+                const result = await send({ type: "DISCONNECT_DERIV" });
+                if (result.ok) toast("Deriv session disconnected.");
+                return result;
+              });
+            },
+          },
+        },
+        "Disconnect",
+      ),
+    );
+  }
+
+  return h(
+    "div",
+    { class: `connection connection--${connectionState}` },
+    h(
+      "div",
+      { class: "connection-head" },
+      h("span", { class: "connection-dot", attrs: { "aria-hidden": "true" } }),
+      h("strong", { text: `Deriv session · ${label}` }),
+      h("span", { class: "connection-readonly", text: "Read-only" }),
+    ),
+    session.account
+      ? h("p", {
+          class: "connection-detail",
+          text: `Account ${session.account.accountId}${
+            session.account.accountType ? ` · ${session.account.accountType}` : ""
+          }`,
+        })
+      : null,
+    balance
+      ? h("p", { class: "connection-balance", text: `Balance ${balance}` })
+      : null,
+    session.balanceError
+      ? h("p", { class: "connection-warning", text: session.balanceError })
+      : null,
+    session.error && connectionState !== "connected"
+      ? h("p", { class: "connection-warning", text: session.error })
+      : null,
+    connectionState === "disconnected"
+      ? h("p", {
+          class: "connection-detail",
+          text: "No active session. The API token is never written to storage; link again to start a new read-only session.",
+        })
+      : null,
+    session.scopes?.length
+      ? h("p", {
+          class: "connection-detail",
+          text: `Token scopes: ${session.scopes.join(", ")}. The extension never places orders.`,
+        })
+      : null,
+    h(
+      "p",
+      { class: "connection-detail" },
+      "Balance is requested only when the token advertises a read or trade scope. Trading is never enabled by this extension.",
+    ),
+    actions.length ? h("div", { class: "connection-actions" }, actions) : null,
+  );
+}
+
 function accountCard(broker, account) {
   const isDeriv = broker === "deriv";
   const label = isDeriv ? "Deriv" : "Exness";
@@ -466,7 +634,7 @@ function accountCard(broker, account) {
       h("p", {
         class: "form-hint",
         text: isDeriv
-          ? "Verify a Deriv API token to store the account label."
+          ? "Authorize a Deriv API token to start a read-only session and store the account label."
           : "Add a local account reference. It is never verified online.",
       }),
     );
@@ -501,13 +669,14 @@ function accountCard(broker, account) {
           h("span", {}, "Server ", h("strong", { text: account.server })),
         )
       : null,
+    isDeriv ? derivConnectionPanel() : null,
     h(
       "div",
       { class: "account-actions" },
       h("span", {
         class: "account-mode",
         text: account.verified
-          ? "API label · token discarded"
+          ? "API label · token held in memory only"
           : "Local reference · no Exness API",
       }),
       h(
@@ -539,7 +708,7 @@ function derivativeForm() {
       const result = await send({ type: "LINK_DERIV", token: state.form.token });
       if (result.ok) {
         state.form.token = "";
-        toast("Deriv token verified. Only the account label was saved.");
+        toast("Deriv session connected. Only the account label was saved.");
       }
       return result;
     });
@@ -550,7 +719,7 @@ function derivativeForm() {
     { class: "form-card" },
     h("summary", { text: "Add or replace the Deriv link" }),
     h("p", {
-      text: "Create a Deriv API token with the narrowest scope available, preferably read-only. The token is checked once over the public WebSocket endpoint and then discarded.",
+      text: "Create a Deriv API token with the narrowest scope available, preferably read-only. The token authorizes a read-only WebSocket session and stays in the background worker's memory only. It is dropped on disconnect, lock or worker restart.",
     }),
     h(
       "form",
@@ -561,10 +730,10 @@ function derivativeForm() {
         autocomplete: "off",
       }),
       errorNode(),
-      h("div", { class: "form-actions" }, submitButton("Verify & save")),
+      h("div", { class: "form-actions" }, submitButton("Connect read-only")),
       h("p", {
         class: "form-hint",
-        text: "Never paste your Deriv password. This form accepts an API token, not a login.",
+        text: "Never paste your Deriv password. This form accepts an API token, not a login. The extension cannot trade, transfer funds or read positions.",
       }),
     ),
   );

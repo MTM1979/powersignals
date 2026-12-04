@@ -13,7 +13,7 @@ The web app and extension are deliberately separate:
 
 ## Requirements
 
-- Node.js **20.19+** or **22.12+** and npm 10+
+- Node.js **22.22.2+**, **24.15+** or **26+** and npm 10+ (the pinned version is in `.nvmrc`)
 - A Chromium browser (Chrome, Edge, Brave or Opera) for the extension
 - No broker account is required to run the app or the extension
 

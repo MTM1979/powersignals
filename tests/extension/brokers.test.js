@@ -1,16 +1,83 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
-  DERIV_APP_ID,
-  DERIV_WS_URL,
+  DERIV_ACCOUNTS_PATH,
+  DERIV_OTP_PATH,
+  DERIV_REST_BASE_URL,
   DerivConnection,
   validateDerivToken,
   validateExnessReference,
 } from "../../extension/lib/brokers.js";
 
 const TOKEN = "deriv-test-token-123456";
+const APP_ID = "987654";
+const OTP = "one-time-otp";
+const OTP_URL = `wss://api.derivws.com/trading/v1/options/ws/demo?otp=${OTP}`;
 
-function fakeSocket({ onAuthorize, response, rawResponse } = {}) {
+function jsonResponse(body, { status = 200 } = {}) {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get(name) {
+        if (name.toLowerCase() === "content-length") return String(text.length);
+        return null;
+      },
+    },
+    async text() {
+      return text;
+    },
+  };
+}
+
+function account(overrides = {}) {
+  return {
+    account_id: "CR9001",
+    balance: 250.5,
+    currency: "USD",
+    group: "row",
+    status: "active",
+    account_type: "demo",
+    ...overrides,
+  };
+}
+
+function restStub({
+  accounts = [account()],
+  accountsResponse,
+  otpUrls = [OTP_URL],
+  otpResponse,
+} = {}) {
+  const calls = [];
+  let otpIndex = 0;
+
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith(DERIV_ACCOUNTS_PATH)) {
+      return accountsResponse ?? jsonResponse({ data: accounts });
+    }
+    if (url.includes("/otp")) {
+      if (otpResponse) return otpResponse;
+      const next = otpUrls[Math.min(otpIndex, otpUrls.length - 1)];
+      otpIndex += 1;
+      return jsonResponse({ data: { url: next } });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  return { calls, fetchImpl };
+}
+
+function socketStub({
+  balanceFor = () => ({
+    loginid: "CR9001",
+    balance: 275.25,
+    currency: "USD",
+  }),
+  respondToBalance = true,
+  open = true,
+} = {}) {
   const instances = [];
 
   class FakeSocket {
@@ -19,16 +86,22 @@ function fakeSocket({ onAuthorize, response, rawResponse } = {}) {
       this.sent = [];
       this.closed = false;
       instances.push(this);
-      queueMicrotask(() => this.onopen?.());
+      if (open) queueMicrotask(() => this.onopen?.());
     }
 
     send(payload) {
-      this.sent.push(payload);
-      if (rawResponse !== undefined) {
-        queueMicrotask(() => this.onmessage?.({ data: rawResponse }));
-        return;
+      const message = JSON.parse(payload);
+      this.sent.push(message);
+      if (message.balance && respondToBalance) {
+        queueMicrotask(() => {
+          this.onmessage?.({
+            data: JSON.stringify({
+              msg_type: "balance",
+              balance: balanceFor(this),
+            }),
+          });
+        });
       }
-      onAuthorize?.(this, payload);
     }
 
     close() {
@@ -39,36 +112,32 @@ function fakeSocket({ onAuthorize, response, rawResponse } = {}) {
   return { FakeSocket, instances };
 }
 
-function authorizeResponse(authorize) {
-  return JSON.stringify({ msg_type: "authorize", authorize });
+function connectionFor(rest, socket, options = {}) {
+  return new DerivConnection({
+    fetchImpl: rest.fetchImpl,
+    WebSocketImpl: socket.FakeSocket,
+    timeoutMs: 200,
+    balanceTimeoutMs: 200,
+    reconnectDelays: [],
+    ...options,
+  });
 }
 
-describe("Deriv token verification", () => {
-  it("authorizes against the public WebSocket endpoint and returns no token", async () => {
-    const { FakeSocket, instances } = fakeSocket({
-      onAuthorize: (socket) => {
-        queueMicrotask(() => {
-          socket.onmessage?.({
-            data: authorizeResponse({
-              loginid: "CR-TEST-9001",
-              currency: "USD",
-              account_type: "demo",
-              is_virtual: 1,
-            }),
-          });
-        });
-      },
-    });
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    const result = await validateDerivToken(TOKEN, {
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
-    });
+describe("Deriv PAT and OTP session", () => {
+  it("links a PAT with its App ID and opens the documented OTP socket", async () => {
+    const rest = restStub();
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket);
+
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
+    await tick();
 
     expect(result.ok).toBe(true);
     expect(result.account).toMatchObject({
       broker: "deriv",
-      accountId: "CR-TEST-9001",
+      accountId: "CR9001",
       currency: "USD",
       accountType: "demo",
       mode: "api-verified",
@@ -77,290 +146,347 @@ describe("Deriv token verification", () => {
     expect(result.account).not.toHaveProperty("token");
     expect(JSON.stringify(result)).not.toContain(TOKEN);
 
-    expect(instances).toHaveLength(1);
-    expect(instances[0].url).toBe(DERIV_WS_URL);
-    expect(DERIV_APP_ID).toBe("1089");
-    expect(JSON.parse(instances[0].sent[0])).toEqual({
-      authorize: TOKEN,
-      req_id: 1,
+    const status = connection.getStatus();
+    expect(status).toMatchObject({
+      state: "connected",
+      authMode: "pat-otp",
+      readOnly: true,
+      tradingEnabled: false,
+      account: { accountId: "CR9001", accountType: "demo" },
+      balance: { amount: 275.25, currency: "USD" },
+      canRetry: true,
     });
-    expect(instances[0].closed).toBe(true);
-  });
+    expect(JSON.stringify(status)).not.toContain(TOKEN);
+    expect(JSON.stringify(status)).not.toContain(OTP);
 
-  it("surfaces a Deriv authorization error without echoing the token", async () => {
-    const { FakeSocket } = fakeSocket({
-      onAuthorize: (socket) => {
-        queueMicrotask(() => {
-          socket.onmessage?.({
-            data: JSON.stringify({ error: { message: "InvalidToken" } }),
-          });
-        });
+    expect(rest.calls).toHaveLength(2);
+    const [accountsCall, otpCall] = rest.calls;
+    expect(accountsCall.url).toBe(
+      `${DERIV_REST_BASE_URL}${DERIV_ACCOUNTS_PATH}`,
+    );
+    expect(accountsCall.options).toMatchObject({
+      method: "GET",
+      cache: "no-store",
+      credentials: "omit",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${TOKEN}`,
+        "Deriv-App-ID": APP_ID,
+      },
+    });
+    expect(otpCall.url).toBe(
+      `${DERIV_REST_BASE_URL}${DERIV_OTP_PATH("CR9001")}`,
+    );
+    expect(otpCall.options).toMatchObject({
+      method: "POST",
+      cache: "no-store",
+      credentials: "omit",
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        "Deriv-App-ID": APP_ID,
+        "Content-Type": "application/json",
       },
     });
 
-    const result = await validateDerivToken(TOKEN, {
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
-    });
-
-    expect(result).toEqual({ ok: false, error: "InvalidToken" });
-    expect(JSON.stringify(result)).not.toContain(TOKEN);
-  });
-
-  it("rejects unreadable responses", async () => {
-    const { FakeSocket } = fakeSocket({ rawResponse: "not-json" });
-
-    const result = await validateDerivToken(TOKEN, {
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/unreadable/i);
-  });
-
-  it("times out and closes the socket when Deriv does not answer", async () => {
-    const { FakeSocket, instances } = fakeSocket({ onAuthorize: () => {} });
-
-    const result = await validateDerivToken(TOKEN, {
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 20,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/did not answer in time/i);
-    expect(instances[0].closed).toBe(true);
-  });
-
-  it("rejects malformed tokens before opening a socket", async () => {
-    const { FakeSocket, instances } = fakeSocket({ onAuthorize: () => {} });
-
-    const short = await validateDerivToken("abc", { WebSocketImpl: FakeSocket });
-    const spaced = await validateDerivToken("deriv token with spaces", {
-      WebSocketImpl: FakeSocket,
-    });
-    const missing = await validateDerivToken(undefined, {
-      WebSocketImpl: FakeSocket,
-    });
-
-    expect(short.ok).toBe(false);
-    expect(spaced.ok).toBe(false);
-    expect(spaced.error).toMatch(/without spaces/i);
-    expect(missing.ok).toBe(false);
-    expect(instances).toHaveLength(0);
-  });
-
-  it("reports a missing WebSocket implementation", async () => {
-    const result = await validateDerivToken(TOKEN, { WebSocketImpl: 42 });
-    expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/WebSocket implementation/i);
-  });
-});
-
-describe("Deriv read-only session", () => {
-  function sessionSocket({ scopes = ["read"], balance = null, balanceError } = {}) {
-    const instances = [];
-
-    class FakeSocket {
-      constructor(url) {
-        this.url = url;
-        this.sent = [];
-        this.closed = false;
-        instances.push(this);
-        queueMicrotask(() => this.onopen?.());
-      }
-
-      send(payload) {
-        this.sent.push(JSON.parse(payload));
-        const message = JSON.parse(payload);
-        queueMicrotask(() => {
-          if (message.authorize) {
-            this.onmessage?.({
-              data: JSON.stringify({
-                msg_type: "authorize",
-                authorize: {
-                  loginid: "CR-SESSION-9001",
-                  currency: "USD",
-                  account_type: "real",
-                  scopes,
-                },
-              }),
-            });
-            return;
-          }
-          if (message.balance) {
-            this.onmessage?.({
-              data: JSON.stringify(
-                balanceError
-                  ? { error: { message: balanceError } }
-                  : {
-                      msg_type: "balance",
-                      balance: balance ?? { balance: 250.5, currency: "USD" },
-                    },
-              ),
-            });
-          }
-        });
-      }
-
-      close() {
-        this.closed = true;
-      }
-    }
-
-    return { FakeSocket, instances };
-  }
-
-  const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
-
-  it("subscribes to a read-only balance and never exposes the token", async () => {
-    const { FakeSocket, instances } = sessionSocket();
-    const connection = new DerivConnection({
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
-      reconnectDelays: [],
-    });
-
-    const result = await connection.connect(TOKEN);
-    await tick();
-
-    expect(result.ok).toBe(true);
-    expect(connection.getStatus()).toMatchObject({
-      state: "connected",
-      readOnly: true,
-      tradingEnabled: false,
-      scopes: ["read"],
-      balance: { amount: 250.5, currency: "USD" },
-    });
-    expect(JSON.stringify(connection.getStatus())).not.toContain(TOKEN);
-    expect(instances[0].sent).toEqual([
-      { authorize: TOKEN, req_id: 1 },
-      { balance: 1, subscribe: 1, req_id: 2 },
+    expect(socket.instances).toHaveLength(1);
+    expect(socket.instances[0].url).toBe(OTP_URL);
+    expect(socket.instances[0].sent).toEqual([
+      { balance: 1, subscribe: 1, req_id: 1 },
     ]);
 
     connection.disconnect();
+    expect(socket.instances[0].closed).toBe(true);
     expect(connection.getStatus()).toMatchObject({
       state: "disconnected",
-      balance: null,
       account: null,
+      balance: null,
+      canRetry: false,
     });
-    expect(instances[0].closed).toBe(true);
   });
 
-  it("does not request a balance for a token without read or trade scope", async () => {
-    const { FakeSocket, instances } = sessionSocket({ scopes: ["payment"] });
-    const connection = new DerivConnection({
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
+  it("selects a demo account deterministically when several are active", async () => {
+    const accounts = [
+      account({ account_id: "CR-B-REAL", account_type: "real" }),
+      account({ account_id: "CR-INACTIVE", status: "inactive" }),
+      account({ account_id: "CR-Z-DEMO", account_type: "demo" }),
+      account({ account_id: "CR-A-DEMO", account_type: "demo" }),
+      account({ account_id: "CR-BAD", balance: "not-a-number" }),
+    ];
+    const rest = restStub({ accounts });
+    const socket = socketStub({
+      balanceFor: () => ({ loginid: "CR-A-DEMO", balance: 10, currency: "USD" }),
     });
+    const connection = connectionFor(rest, socket);
 
-    await connection.connect(TOKEN);
-    await tick();
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
 
-    const status = connection.getStatus();
-    expect(status.state).toBe("connected");
-    expect(status.balance).toBeNull();
-    expect(status.balanceError).toMatch(/read or trade scope/i);
-    expect(instances[0].sent).toHaveLength(1);
+    expect(result.ok).toBe(true);
+    expect(result.account.accountId).toBe("CR-A-DEMO");
+    expect(rest.calls[1].url).toContain("/CR-A-DEMO/otp");
+    expect(socket.instances[0].url).toContain("/ws/demo?otp=");
 
     connection.disconnect();
   });
 
-  it("surfaces a balance authorization error without dropping the session", async () => {
-    const { FakeSocket } = sessionSocket({
-      scopes: ["read"],
-      balanceError: "Authorization failed",
+  it("accepts a decimal-string account balance but rejects other amounts", async () => {
+    const rest = restStub({
+      accounts: [
+        account({ account_id: "CR-STRING", balance: "42.50" }),
+        account({ account_id: "CR-NEGATIVE", balance: -1 }),
+        account({ account_id: "CR-HEX", balance: "0x10" }),
+        account({ account_id: "CR-EMPTY", balance: " " }),
+      ],
     });
-    const connection = new DerivConnection({
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
+    const socket = socketStub({
+      balanceFor: () => ({ loginid: "CR-STRING", balance: 42.5, currency: "USD" }),
     });
+    const connection = connectionFor(rest, socket);
 
-    await connection.connect(TOKEN);
-    await tick();
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
 
-    const status = connection.getStatus();
-    expect(status.state).toBe("connected");
-    expect(status.balance).toBeNull();
-    expect(status.balanceError).toBe("Authorization failed");
+    expect(result.ok).toBe(true);
+    expect(result.account.accountId).toBe("CR-STRING");
+    expect(connection.getStatus().balance.amount).toBe(42.5);
 
     connection.disconnect();
   });
 
-  it("reconnects a bounded number of times after an unexpected close", async () => {
-    const { FakeSocket, instances } = sessionSocket();
-    const states = [];
-    const connection = new DerivConnection({
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
-      reconnectDelays: [5],
-      onState: (status) => states.push(status.state),
+  it("drops the PAT when Deriv rejects it", async () => {
+    const rest = restStub({
+      accountsResponse: jsonResponse(
+        { errors: [{ message: "Invalid token" }] },
+        { status: 401 },
+      ),
+    });
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket);
+
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
+
+    expect(result).toEqual({ ok: false, error: "Invalid token" });
+    expect(rest.calls).toHaveLength(1);
+    expect(socket.instances).toHaveLength(0);
+    expect(connection.getStatus()).toMatchObject({
+      state: "error",
+      canRetry: false,
     });
 
-    await connection.connect(TOKEN);
-    await tick();
-    expect(instances).toHaveLength(1);
-
-    instances[0].onclose?.();
-    expect(connection.getStatus().state).toBe("reconnecting");
-    expect(states).toContain("reconnecting");
-
-    await tick(30);
-    expect(instances).toHaveLength(2);
-    expect(connection.getStatus().state).toBe("connected");
-    expect(connection.getStatus().attempts).toBe(0);
-
-    connection.disconnect();
+    const retry = await connection.retry();
+    expect(retry.ok).toBe(false);
+    expect(retry.error).toMatch(/requires the API token/i);
   });
 
-  it("keeps the in-memory token for a manual retry after the retry limit", async () => {
-    const instances = [];
+  it("rejects malformed account payloads without opening a socket", async () => {
+    const responses = [
+      jsonResponse({ data: "not-a-list" }),
+      jsonResponse({ data: [] }),
+      jsonResponse({ data: [account({ status: "inactive" })] }),
+    ];
 
-    class FlakySocket {
-      constructor() {
-        this.sent = [];
-        this.closed = false;
-        instances.push(this);
-        queueMicrotask(() => this.onopen?.());
-      }
+    for (const accountsResponse of responses) {
+      const rest = restStub({ accountsResponse });
+      const socket = socketStub();
+      const connection = connectionFor(rest, socket);
 
-      send(payload) {
-        this.sent.push(JSON.parse(payload));
-        if (instances.length !== 2) {
-          queueMicrotask(() => {
-            this.onmessage?.({
-              data: authorizeResponse({
-                loginid: "CR-RETRY-9001",
-                currency: "USD",
-                account_type: "demo",
-                scopes: [],
-              }),
-            });
-          });
-        }
-      }
+      const result = await connection.connect(TOKEN, { appId: APP_ID });
 
-      close() {
-        this.closed = true;
-      }
+      expect(result.ok).toBe(false);
+      expect(socket.instances).toHaveLength(0);
+      expect(connection.getStatus().canRetry).toBe(true);
+      connection.disconnect();
     }
+  });
 
-    const connection = new DerivConnection({
-      WebSocketImpl: FlakySocket,
-      timeoutMs: 500,
-      reconnectDelays: [1],
+  it("rejects an OTP URL outside the documented host and path", async () => {
+    const badUrls = [
+      "https://api.derivws.com/trading/v1/options/ws/demo?otp=x",
+      "wss://evil.example/trading/v1/options/ws/demo?otp=x",
+      "wss://api.derivws.com/trading/v1/options/ws/public?otp=x",
+      "wss://api.derivws.com/trading/v1/options/ws/real?otp=x",
+      "wss://api.derivws.com/trading/v1/options/ws/demo",
+      "wss://user:pass@api.derivws.com/trading/v1/options/ws/demo?otp=x",
+    ];
+
+    for (const badUrl of badUrls) {
+      const rest = restStub({ otpUrls: [badUrl] });
+      const socket = socketStub();
+      const connection = connectionFor(rest, socket);
+
+      const result = await connection.connect(TOKEN, { appId: APP_ID });
+
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/WebSocket URL/i);
+      expect(socket.instances).toHaveLength(0);
+      expect(connection.getStatus().canRetry).toBe(true);
+      connection.disconnect();
+    }
+  });
+
+  it("drops the PAT when OTP issuance is forbidden", async () => {
+    const rest = restStub({
+      otpResponse: jsonResponse(
+        { errors: [{ message: "Insufficient scopes" }] },
+        { status: 403 },
+      ),
+    });
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket);
+
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
+
+    expect(result).toEqual({ ok: false, error: "Insufficient scopes" });
+    expect(socket.instances).toHaveLength(0);
+    expect(connection.getStatus().canRetry).toBe(false);
+  });
+
+  it("redacts the PAT and OTP value from provider errors", async () => {
+    const rest = restStub({
+      accountsResponse: jsonResponse(
+        {
+          errors: [
+            {
+              message: `Rejected ${TOKEN} for wss://api.derivws.com/trading/v1/options/ws/demo?otp=${OTP}`,
+            },
+          ],
+        },
+        { status: 401 },
+      ),
+    });
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket);
+
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).not.toContain(TOKEN);
+    expect(result.error).not.toContain(OTP);
+    expect(result.error).toContain("[redacted]");
+  });
+
+  it("keeps the session and account-list balance when the subscription fails", async () => {
+    const rest = restStub();
+    const socket = socketStub({ respondToBalance: false });
+    const connection = connectionFor(rest, socket);
+
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
+    expect(result.ok).toBe(true);
+
+    socket.instances[0].onmessage?.({
+      data: JSON.stringify({
+        error: { message: "Balance unavailable" },
+        msg_type: "balance",
+      }),
     });
 
-    await connection.connect(TOKEN);
-    await tick();
-    expect(instances).toHaveLength(1);
+    const status = connection.getStatus();
+    expect(status.state).toBe("connected");
+    expect(status.balance).toMatchObject({
+      amount: 250.5,
+      currency: "USD",
+    });
+    expect(status.balanceError).toBe("Balance unavailable");
 
-    // The first reconnect opens a socket but never authorizes; a second close
-    // exhausts the single configured retry.
-    instances[0].onclose?.();
+    connection.disconnect();
+  });
+
+  it("refuses a balance for a different account", async () => {
+    const rest = restStub();
+    const socket = socketStub({
+      balanceFor: () => ({
+        loginid: "CR-OTHER",
+        balance: 999,
+        currency: "USD",
+      }),
+    });
+    const connection = connectionFor(rest, socket);
+
+    await connection.connect(TOKEN, { appId: APP_ID });
+    await tick();
+
+    const status = connection.getStatus();
+    expect(status.balance.amount).toBe(250.5);
+    expect(status.balanceError).toMatch(/different account/i);
+
+    connection.disconnect();
+  });
+
+  it("reconnects with a fresh account lookup and OTP URL", async () => {
+    const rest = restStub({
+      otpUrls: [
+        "wss://api.derivws.com/trading/v1/options/ws/demo?otp=first",
+        "wss://api.derivws.com/trading/v1/options/ws/demo?otp=second",
+      ],
+    });
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket, { reconnectDelays: [5] });
+
+    await connection.connect(TOKEN, { appId: APP_ID });
+    await tick();
+    expect(socket.instances[0].url).toContain("otp=first");
+
+    socket.instances[0].onclose?.();
+    expect(connection.getStatus().state).toBe("reconnecting");
+
+    await tick(20);
+
+    expect(rest.calls).toHaveLength(4);
+    expect(rest.calls[2].url).toBe(
+      `${DERIV_REST_BASE_URL}${DERIV_ACCOUNTS_PATH}`,
+    );
+    expect(rest.calls[3].url).toContain("/CR9001/otp");
+    expect(socket.instances).toHaveLength(2);
+    expect(socket.instances[1].url).toContain("otp=second");
+    expect(socket.instances[1].sent[0]).toMatchObject({
+      balance: 1,
+      subscribe: 1,
+    });
+    expect(connection.getStatus()).toMatchObject({
+      state: "connected",
+      attempts: 0,
+      account: { accountId: "CR9001" },
+    });
+
+    connection.disconnect();
+  });
+
+  it("does not switch accounts during an automatic reconnect", async () => {
+    const accounts = [account()];
+    const rest = restStub({ accounts });
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket, { reconnectDelays: [1] });
+
+    await connection.connect(TOKEN, { appId: APP_ID });
+    await tick();
+
+    accounts.length = 0;
+    accounts.push(account({ account_id: "CR-NEW", account_type: "demo" }));
+
+    socket.instances[0].onclose?.();
     await tick(10);
-    expect(instances).toHaveLength(2);
-    instances[1].onclose?.();
+
+    const status = connection.getStatus();
+    expect(status.state).toBe("error");
+    expect(status.error).toMatch(/no longer active/i);
+    expect(status.canRetry).toBe(true);
+    expect(socket.instances).toHaveLength(1);
+
+    connection.disconnect();
+  });
+
+  it("keeps the PAT for a manual retry after the reconnect limit", async () => {
+    const rest = restStub({
+      otpUrls: [
+        "wss://api.derivws.com/trading/v1/options/ws/demo?otp=first",
+        "wss://api.derivws.com/trading/v1/options/ws/demo?otp=second",
+      ],
+    });
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket, { reconnectDelays: [] });
+
+    await connection.connect(TOKEN, { appId: APP_ID });
+    await tick();
+
+    socket.instances[0].onclose?.();
 
     const exhausted = connection.getStatus();
     expect(exhausted.state).toBe("error");
@@ -368,26 +494,132 @@ describe("Deriv read-only session", () => {
     expect(exhausted.error).toMatch(/retry limit/i);
 
     const retry = await connection.retry();
+    await tick();
+
     expect(retry.ok).toBe(true);
+    expect(socket.instances).toHaveLength(2);
+    expect(socket.instances[1].url).toContain("otp=second");
     expect(connection.getStatus().state).toBe("connected");
 
     connection.disconnect();
   });
 
-  it("requires the token again after disconnect and reports a failed retry", async () => {
-    const { FakeSocket } = sessionSocket();
-    const connection = new DerivConnection({
-      WebSocketImpl: FakeSocket,
-      timeoutMs: 500,
-    });
+  it("drops the PAT and socket on disconnect", async () => {
+    const rest = restStub();
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket);
 
-    await connection.connect(TOKEN);
+    await connection.connect(TOKEN, { appId: APP_ID });
     await tick();
+
     connection.disconnect();
+
+    expect(socket.instances[0].closed).toBe(true);
+    expect(connection.getStatus()).toMatchObject({
+      state: "disconnected",
+      account: null,
+      balance: null,
+      canRetry: false,
+    });
 
     const retry = await connection.retry();
     expect(retry.ok).toBe(false);
     expect(retry.error).toMatch(/requires the API token/i);
+  });
+
+  it("rejects a malformed PAT or App ID before any request", async () => {
+    const rest = restStub();
+    const socket = socketStub();
+    const connection = connectionFor(rest, socket);
+    const cases = [
+      ["abc", APP_ID],
+      ["deriv token with spaces", APP_ID],
+      [undefined, APP_ID],
+      [TOKEN, ""],
+      [TOKEN, "app id with spaces"],
+      [TOKEN, "x".repeat(33)],
+    ];
+
+    for (const [token, appId] of cases) {
+      const result = await connection.connect(token, { appId });
+      expect(result.ok).toBe(false);
+    }
+
+    expect(rest.calls).toHaveLength(0);
+    expect(socket.instances).toHaveLength(0);
+    connection.disconnect();
+  });
+
+  it("reports missing fetch and WebSocket implementations", async () => {
+    const rest = restStub();
+    const socket = socketStub();
+
+    const noFetch = new DerivConnection({
+      fetchImpl: 42,
+      WebSocketImpl: socket.FakeSocket,
+    });
+    const fetchResult = await noFetch.connect(TOKEN, { appId: APP_ID });
+    expect(fetchResult.ok).toBe(false);
+    expect(fetchResult.error).toMatch(/fetch implementation/i);
+    noFetch.disconnect();
+
+    const noSocket = new DerivConnection({
+      fetchImpl: rest.fetchImpl,
+      WebSocketImpl: 42,
+      timeoutMs: 200,
+    });
+    const socketResult = await noSocket.connect(TOKEN, { appId: APP_ID });
+    expect(socketResult.ok).toBe(false);
+    expect(socketResult.error).toMatch(/WebSocket implementation/i);
+    expect(noSocket.getStatus().canRetry).toBe(true);
+    noSocket.disconnect();
+  });
+
+  it("times out a REST request and a stalled socket open", async () => {
+    const socket = socketStub();
+    const fetchImpl = (url, options) =>
+      new Promise((resolve, reject) => {
+        options.signal.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        );
+      });
+    const timedRest = new DerivConnection({
+      fetchImpl,
+      WebSocketImpl: socket.FakeSocket,
+      timeoutMs: 20,
+    });
+    const restResult = await timedRest.connect(TOKEN, { appId: APP_ID });
+    expect(restResult.ok).toBe(false);
+    expect(restResult.error).toMatch(/did not answer in time/i);
+    expect(timedRest.getStatus().canRetry).toBe(true);
+    timedRest.disconnect();
+
+    const rest = restStub();
+    const stalled = socketStub({ open: false });
+    const timedSocket = connectionFor(rest, stalled, { timeoutMs: 20 });
+    const socketResult = await timedSocket.connect(TOKEN, { appId: APP_ID });
+    expect(socketResult.ok).toBe(false);
+    expect(socketResult.error).toMatch(/did not open the WebSocket in time/i);
+    expect(stalled.instances[0].closed).toBe(true);
+    timedSocket.disconnect();
+  });
+
+  it("validateDerivToken returns the account without the PAT", async () => {
+    const rest = restStub();
+    const socket = socketStub();
+
+    const result = await validateDerivToken(TOKEN, {
+      appId: APP_ID,
+      fetchImpl: rest.fetchImpl,
+      WebSocketImpl: socket.FakeSocket,
+      timeoutMs: 200,
+      balanceTimeoutMs: 200,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.account.accountId).toBe("CR9001");
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+    expect(socket.instances[0].closed).toBe(true);
   });
 });
 

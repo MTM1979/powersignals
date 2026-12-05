@@ -25,7 +25,7 @@ If private advisories are unavailable, contact the repository owner through thei
 | Extension popup | Extension page | Allowed to request vault and broker actions |
 | Extension content script | Restricted | Can request the demo feed only; cannot read the vault or change broker links |
 | Broker page DOM | Untrusted | The overlay uses a shadow root and never scrapes or clicks broker controls |
-| Deriv WebSocket responses | Untrusted input | Length-limited provider messages, parsed as JSON, never evaluated |
+| Deriv REST and WebSocket responses | Untrusted input | Size-limited, parsed as JSON, never evaluated; provider messages are redacted and length-limited |
 | Exness reference | User-supplied label | Never verified online |
 
 The project has **no backend, no server-side session mediation, no database and no authentication service**. Do not deploy it as though it had one.
@@ -47,13 +47,15 @@ The vault protects data at rest. It does **not** protect an unlocked session fro
 
 ### Deriv
 
-- The API token is shape-validated, sent only to `wss://ws.derivws.com/websockets/v3?app_id=1089`, and kept in the background worker's memory while the session is active.
-- The token is not written to the vault, `localStorage`, logs, popup state or message responses. It is dropped on disconnect, vault lock, worker restart or a failed authorization.
-- Only the returned account label, currency, account type and timestamp are sealed into the encrypted vault.
+- The PAT and the user's App ID are shape-validated before any request. The PAT is sent only as `Authorization: Bearer` to `https://api.derivws.com`; the App ID is sent as `Deriv-App-ID`. Both stay in the background worker's memory while the session is active.
+- The token is not written to the vault, `localStorage`, logs, popup state or message responses. A failed first link drops it immediately; a transient failure after an established session retains it for manual retry until disconnect or lock.
+- The account-list response is size-limited and shape-validated. If several accounts are active, an active demo account is preferred, then an active real account, in stable account-id order. Automatic reconnects stay pinned to the originally linked account.
+- The OTP request returns a single-use WebSocket URL. Its host, path and `otp` parameter are validated exactly; it is opened directly, never stored or rendered, and redacted from provider errors. Every reconnect requests a fresh OTP.
+- Only the returned account label, currency, account type and timestamp are sealed into the encrypted vault. The App ID and OTP URL are not stored.
 - The session subscribes to `balance` only. It sends no order, position, transfer, withdrawal or statement request.
-- If the token advertises scopes and neither `read` nor `trade` is present, the balance request is skipped and the reason is shown. If scopes are absent, the balance request may be attempted and a provider error is shown; a failed read never implies trading permission.
-- Unexpected closes retry a bounded number of times with the in-memory token. Exhausting the retries puts the session in `error` and offers a manual retry while the token remains in worker memory. The token is still dropped on disconnect, vault lock or worker restart.
-- A successful `authorize` proves that Deriv accepted the token. It does not prove account ownership, token scope safety or production API availability.
+- The accounts, OTP and balance endpoints declare the `trade` scope, so the PAT must carry it. The extension does not claim a narrower read-only token scope exists for this flow; a failed balance read never implies trading permission.
+- Unexpected closes retry after 1 s, 3 s and 8 s with a fresh account lookup and OTP. Exhausting the retries puts the session in `error` and offers a manual retry while the token remains in worker memory. The token is still dropped on disconnect, vault lock or worker restart.
+- A successful account list and OTP session prove that Deriv accepted the PAT and App ID. They do not prove account ownership, token scope safety or production API availability.
 
 ### Exness
 
@@ -64,7 +66,7 @@ The vault protects data at rest. It does **not** protect an unlocked session fro
 ## Extension surface
 
 - Manifest V3 with `storage` and `alarms` permissions only
-- Host permissions limited to Deriv, Exness and the Deriv WebSocket origin
+- Host permissions limited to Deriv, Exness and `https://api.derivws.com/*` for the REST calls
 - Extension-page CSP: `script-src 'self'; object-src 'self'`
 - No `eval`, `new Function`, remote script imports or runtime dependencies
 - Content script runs in the top frame at `document_idle`
@@ -87,9 +89,9 @@ The vault protects data at rest. It does **not** protect an unlocked session fro
 - **Unlocked-session exposure.** Malware, a compromised browser process or someone with access to an unlocked profile can read what the popup can read.
 - **Offline guessing.** An attacker who copies the encrypted record can attempt passphrase guesses offline. PBKDF2 raises the cost but cannot rescue a weak passphrase. Use a long, unique phrase.
 - **Passphrase loss is permanent.** There is no recovery key or server-side reset.
-- **Token scope.** The extension does not enforce every Deriv scope. A trading-enabled token could authorize more than the extension uses; the extension still never sends a trade request. Prefer read-only tokens and revoke them.
-- **Deriv API unverified.** The public app ID and endpoint may change, be rate-limited or be restricted. The extension is not a production brokerage integration.
-- **WebSocket host permission.** Chrome match patterns describe HTTP(S) origins; the manifest's `https://ws.derivws.com/*` entry is retained for the handshake origin but is not a verified WebSocket permission model.
+- **Token scope.** The documented account, OTP and balance endpoints declare the `trade` scope, so the PAT is not inherently read-only at Deriv even though the extension never sends a trade request. Use a dedicated token and revoke it when finished.
+- **Deriv API unverified.** App ID registration and approval, PAT acceptance, account selection, OTP issuance and WebSocket connectivity are not verified against the live service. Endpoints and terms may change.
+- **WebSocket host permission.** Chrome match patterns do not describe `wss://`. The manifest declares `https://api.derivws.com/*` for REST only; Chrome's WebSocket extension sample declares no host permission for its socket. Live socket connectivity is unverified.
 - **Exness not integrated.** The local reference proves nothing about the account.
 - **Demo data.** Bundled signals and performance figures are illustrative and are not a security or financial guarantee.
 - **Remote feed trust.** A configured feed is trusted to be honest about its own mode and data. The app cannot verify authorship, freshness or performance.

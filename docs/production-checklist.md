@@ -88,7 +88,7 @@ Run `curl -I` or DevTools → Network:
 
 - [ ] Manifest V3 is present.
 - [ ] Permissions are only `storage` and `alarms`.
-- [ ] Host permissions are limited to Deriv, Exness and the Deriv WebSocket origin.
+- [ ] Host permissions are limited to Deriv, Exness and `https://api.derivws.com/*`.
 - [ ] Extension-page CSP is `script-src 'self'; object-src 'self'`.
 - [ ] No `eval`, `new Function`, remote script or runtime dependency is present.
 - [ ] No `chrome.storage.sync` call is present.
@@ -109,13 +109,14 @@ Run `curl -I` or DevTools → Network:
 - [ ] Stopping the service worker locks the vault and drops the Deriv session.
 - [ ] Reset removes the record and returns to **No vault**.
 - [ ] An Exness reference is saved as **Unverified** and makes no network request.
-- [ ] A Deriv token authorizes and shows **API verified**.
-- [ ] The token field is cleared after linking.
+- [ ] The Deriv form asks for an App ID and a PAT; no App ID is prefilled.
+- [ ] A valid App ID and PAT link an account and show **API verified**.
+- [ ] The token field is cleared after linking; the App ID is not written to the vault or status.
 - [ ] The session panel shows **Read-only** and never shows a trade control.
-- [ ] A permitted balance appears as read-only, or the provider/skipped-scope reason is shown.
-- [ ] Disconnect closes the session and drops the token.
-- [ ] Reconnect requires the token again after disconnect or worker restart.
-- [ ] An unexpected close retries a bounded number of times and then shows an error.
+- [ ] The account-list balance appears, then a subscription update replaces it. A rejected balance shows the provider error instead of an amount.
+- [ ] Disconnect closes the session and drops the PAT and OTP URL.
+- [ ] Reconnect requires the App ID and PAT again after disconnect or worker restart.
+- [ ] An unexpected close retries a bounded number of times with a fresh OTP and then shows an error.
 - [ ] A content script cannot read vault state or change a broker link.
 - [ ] The broker-page overlay renders, collapses and closes without blocking broker controls.
 
@@ -123,8 +124,11 @@ Run `curl -I` or DevTools → Network:
 
 Record what was actually verified and what was not:
 
-- [ ] Deriv app ID `1089` accepted by the live endpoint on the verification date: yes / no / not tested
-- [ ] Deriv token scope used: `________________________________`
+- [ ] Deriv App ID source (own registered application): `________________________________`
+- [ ] Deriv App ID accepted by the live REST endpoint on the verification date: yes / no / not tested
+- [ ] Deriv PAT scope used: `________________________________`
+- [ ] Deriv account lookup result: `________________________________`
+- [ ] Deriv OTP WebSocket opened: yes / no / not tested
 - [ ] Deriv balance authorization result: `________________________________`
 - [ ] Deriv reconnection observed against the live endpoint: yes / no / not tested
 - [ ] Exness API behavior: **not integrated; no claim made**

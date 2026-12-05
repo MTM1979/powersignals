@@ -57,10 +57,10 @@ function disconnectedStatus() {
   return {
     broker: "deriv",
     state: "disconnected",
+    authMode: "pat-otp",
     account: null,
     balance: null,
     balanceError: null,
-    scopes: [],
     readOnly: true,
     tradingEnabled: false,
     connectedAt: null,
@@ -72,6 +72,7 @@ function disconnectedStatus() {
 }
 
 function brokerStatus() {
+  if (sessionExpired()) lockSession();
   return deriv ? deriv.getStatus() : disconnectedStatus();
 }
 
@@ -286,8 +287,15 @@ async function handleMessage(message, sender = {}) {
       }
 
       const connection = getDeriv();
-      const result = await connection.connect(message.token);
-      if (!result.ok) return error(result.error);
+      const result = await connection.connect(message.token, {
+        appId: message.appId,
+      });
+      if (!result.ok) {
+        // A failed first link has no visible session to retry, so do not keep
+        // the PAT in worker memory. Established sessions retain it for retry.
+        connection.disconnect();
+        return error(result.error);
+      }
 
       try {
         const stored = await storeDerivAccount(result.account);

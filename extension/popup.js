@@ -34,6 +34,7 @@ const state = {
   form: {
     passphrase: "",
     confirm: "",
+    appId: "",
     token: "",
     reference: "",
     server: "",
@@ -599,19 +600,13 @@ function derivConnectionPanel() {
     connectionState === "disconnected"
       ? h("p", {
           class: "connection-detail",
-          text: "No active session. The API token is never written to storage; link again to start a new read-only session.",
-        })
-      : null,
-    session.scopes?.length
-      ? h("p", {
-          class: "connection-detail",
-          text: `Token scopes: ${session.scopes.join(", ")}. The extension never places orders.`,
+          text: "No active session. The PAT and OTP WebSocket URL are never written to storage; link again to start a new read-only session.",
         })
       : null,
     h(
       "p",
       { class: "connection-detail" },
-      "Balance is requested only when the token advertises a read or trade scope. Trading is never enabled by this extension.",
+      "The session reads the account list and subscribes to balance only. It never sends an order, transfer, position or statement request.",
     ),
     actions.length ? h("div", { class: "connection-actions" }, actions) : null,
   );
@@ -705,7 +700,11 @@ function derivativeForm() {
   const submit = async (event) => {
     event.preventDefault();
     await run(async () => {
-      const result = await send({ type: "LINK_DERIV", token: state.form.token });
+      const result = await send({
+        type: "LINK_DERIV",
+        appId: state.form.appId,
+        token: state.form.token,
+      });
       if (result.ok) {
         state.form.token = "";
         toast("Deriv session connected. Only the account label was saved.");
@@ -719,22 +718,40 @@ function derivativeForm() {
     { class: "form-card" },
     h("summary", { text: "Add or replace the Deriv link" }),
     h("p", {
-      text: "Create a Deriv API token with the narrowest scope available, preferably read-only. The token authorizes a read-only WebSocket session and stays in the background worker's memory only. It is dropped on disconnect, lock or worker restart.",
+      text: "Deriv personal access tokens require the App ID from your registered Deriv app. The account and OTP endpoints declare the trade scope, so a token without it is rejected. The extension uses the token only to read the account list and balance. It never sends an order.",
     }),
     h(
       "form",
       { on: { submit } },
+      field("Deriv App ID", "appId", {
+        placeholder: "App ID from your Deriv dashboard",
+        autocomplete: "off",
+      }),
       field("Deriv API token", "token", {
         type: "password",
-        placeholder: "Paste an API token",
+        placeholder: "Paste a personal access token",
         autocomplete: "off",
       }),
       errorNode(),
       h("div", { class: "form-actions" }, submitButton("Connect read-only")),
       h("p", {
         class: "form-hint",
-        text: "Never paste your Deriv password. This form accepts an API token, not a login. The extension cannot trade, transfer funds or read positions.",
+        text: "Never paste your Deriv password. The PAT and OTP WebSocket URL stay in the background worker's memory only and are dropped on disconnect, lock or worker restart.",
       }),
+      h(
+        "p",
+        { class: "form-hint" },
+        h(
+          "a",
+          {
+            href: "https://developers.deriv.com/dashboard",
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+          "Open the Deriv dashboard",
+        ),
+        " to find the App ID for your registered application.",
+      ),
     ),
   );
 }

@@ -17,7 +17,11 @@ describe("extension package", () => {
     expect(manifest.permissions).not.toContain("scripting");
     expect(manifest.host_permissions).toContain("https://*.deriv.com/*");
     expect(manifest.host_permissions).toContain("https://*.exness.com/*");
-    expect(manifest.host_permissions).toContain("https://ws.derivws.com/*");
+    expect(manifest.host_permissions).toContain("https://api.derivws.com/*");
+    expect(manifest.host_permissions).not.toContain("https://ws.derivws.com/*");
+    expect(manifest.host_permissions.some((value) => value.startsWith("wss://"))).toBe(
+      false,
+    );
     expect(manifest.host_permissions).not.toContain("<all_urls>");
     expect(manifest.background.type).toBe("module");
     expect(manifest.content_security_policy.extension_pages).toContain(

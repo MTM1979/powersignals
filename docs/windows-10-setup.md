@@ -127,7 +127,7 @@ The suite uses simulated sockets and feeds. It does not prove real Deriv or Exne
 ## Antivirus and firewall
 
 - The app binds to `127.0.0.1` only. It does not need an inbound firewall rule.
-- The extension connects outbound to `wss://ws.derivws.com` only when you link a Deriv token.
+- The extension connects outbound to `https://api.derivws.com` and the OTP WebSocket it returns only when you link a Deriv App ID and PAT.
 - No broker password, investor password or one-time code is needed.
 - Windows Defender or a third-party antivirus may scan `node_modules/`; excluding the repository is optional and is a local trust decision. Do not exclude your whole user profile.
 

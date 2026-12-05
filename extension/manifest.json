@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Powersignals — Broker Companion",
-  "version": "1.1.0",
-  "description": "Local-first demo signals. Read-only Deriv session with optional balance, encrypted broker labels, no auto-trading.",
+  "version": "1.2.0",
+  "description": "Local-first demo signals. Reads Deriv balance through a documented PAT and OTP session; encrypted broker labels; no auto-trading.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "alarms"],
   "host_permissions": [
     "https://*.deriv.com/*",
     "https://*.exness.com/*",
-    "https://ws.derivws.com/*"
+    "https://api.derivws.com/*"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"

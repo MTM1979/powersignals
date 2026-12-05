@@ -5,6 +5,24 @@ const PASS = "powersignals-background-test";
 const MARKER = "ZX-PLAINTEXT-MARKER-93847";
 const KEY = "powersignals.vault.v1";
 
+function jsonResponse(body, status = 200) {
+  const text = JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get(name) {
+        return name.toLowerCase() === "content-length"
+          ? String(text.length)
+          : null;
+      },
+    },
+    async text() {
+      return text;
+    },
+  };
+}
+
 const store = new Map();
 const messageListeners = [];
 const alarmListeners = [];
@@ -180,11 +198,13 @@ describe("extension background", () => {
     expect(removed.state.accounts.exness).toBeNull();
   });
 
-  it("opens a read-only Deriv session and persists only the account label", async () => {
+  it("opens a read-only Deriv session through PAT and OTP and persists only the account label", async () => {
     await send({ type: "CREATE_VAULT", passphrase: PASS });
 
     const token = "deriv-background-token-123";
+    const appId = "background-app-id";
     const sockets = [];
+    const fetchCalls = [];
 
     class FakeWebSocket {
       constructor(url) {
@@ -197,30 +217,20 @@ describe("extension background", () => {
       send(payload) {
         this.sent.push(payload);
         const parsed = JSON.parse(payload);
-        queueMicrotask(() => {
-          if (parsed.authorize) {
-            this.onmessage?.({
-              data: JSON.stringify({
-                msg_type: "authorize",
-                authorize: {
-                  loginid: "CR-BACKGROUND-1",
-                  currency: "USD",
-                  is_virtual: 0,
-                  scopes: ["read"],
-                },
-              }),
-            });
-            return;
-          }
-          if (parsed.balance) {
+        if (parsed.balance) {
+          queueMicrotask(() => {
             this.onmessage?.({
               data: JSON.stringify({
                 msg_type: "balance",
-                balance: { balance: 1234.56, currency: "USD" },
+                balance: {
+                  loginid: "CR-BACKGROUND-1",
+                  balance: 1234.56,
+                  currency: "USD",
+                },
               }),
             });
-          }
-        });
+          });
+        }
       }
 
       close() {
@@ -228,11 +238,39 @@ describe("extension background", () => {
       }
     }
 
-    const original = globalThis.WebSocket;
+    const fetchImpl = async (url, options) => {
+      fetchCalls.push({ url, options });
+      if (url.endsWith("/trading/v1/options/accounts")) {
+        return jsonResponse({
+          data: [
+            {
+              account_id: "CR-BACKGROUND-1",
+              balance: 1000,
+              currency: "USD",
+              group: "row",
+              status: "active",
+              account_type: "demo",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/CR-BACKGROUND-1/otp")) {
+        return jsonResponse({
+          data: {
+            url: "wss://api.derivws.com/trading/v1/options/ws/demo?otp=background-otp",
+          },
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    };
+
+    const originalFetch = globalThis.fetch;
+    const originalWebSocket = globalThis.WebSocket;
+    globalThis.fetch = fetchImpl;
     globalThis.WebSocket = FakeWebSocket;
 
     try {
-      const linked = await send({ type: "LINK_DERIV", token });
+      const linked = await send({ type: "LINK_DERIV", token, appId });
 
       expect(linked.ok).toBe(true);
       expect(linked.state.accounts.deriv).toMatchObject({
@@ -245,19 +283,34 @@ describe("extension background", () => {
       expect(linked.state.accounts.deriv).not.toHaveProperty("token");
       expect(linked.state.deriv).toMatchObject({
         state: "connected",
+        authMode: "pat-otp",
         readOnly: true,
         tradingEnabled: false,
-        scopes: ["read"],
         balance: { amount: 1234.56, currency: "USD" },
       });
+      expect(linked.state.deriv).not.toHaveProperty("scopes");
       expect(JSON.stringify(linked)).not.toContain(token);
+      expect(JSON.stringify(linked)).not.toContain("background-otp");
+      expect(JSON.stringify(linked)).not.toContain(appId);
       expect(JSON.stringify(storedRecord())).not.toContain(token);
+      expect(JSON.stringify(storedRecord())).not.toContain(appId);
       expect(JSON.stringify(storedRecord())).not.toContain("CR-BACKGROUND-1");
+
+      expect(fetchCalls).toHaveLength(2);
+      expect(fetchCalls[0].options.headers).toMatchObject({
+        Authorization: `Bearer ${token}`,
+        "Deriv-App-ID": appId,
+      });
+      expect(fetchCalls[1].options.headers).toMatchObject({
+        Authorization: `Bearer ${token}`,
+        "Deriv-App-ID": appId,
+      });
+
       expect(sockets).toHaveLength(1);
+      expect(sockets[0].url).toContain("/ws/demo?otp=background-otp");
       expect(sockets[0].closed).toBeFalsy();
       expect(sockets[0].sent.map((payload) => JSON.parse(payload))).toEqual([
-        { authorize: token, req_id: 1 },
-        { balance: 1, subscribe: 1, req_id: 2 },
+        { balance: 1, subscribe: 1, req_id: 1 },
       ]);
 
       const disconnected = await send({ type: "DISCONNECT_DERIV" });
@@ -265,7 +318,42 @@ describe("extension background", () => {
       expect(disconnected.state.accounts.deriv).not.toBeNull();
       expect(sockets[0].closed).toBe(true);
     } finally {
-      globalThis.WebSocket = original;
+      globalThis.fetch = originalFetch;
+      globalThis.WebSocket = originalWebSocket;
+    }
+  });
+
+  it("does not keep the PAT after a failed first Deriv link", async () => {
+    await send({ type: "CREATE_VAULT", passphrase: PASS });
+
+    const originalFetch = globalThis.fetch;
+    const originalWebSocket = globalThis.WebSocket;
+    globalThis.fetch = async () =>
+      jsonResponse({ errors: [{ message: "Invalid token" }] }, 401);
+    globalThis.WebSocket = class {
+      constructor() {
+        throw new Error("A socket must not be opened.");
+      }
+    };
+
+    try {
+      const linked = await send({
+        type: "LINK_DERIV",
+        token: "deriv-failed-token-123",
+        appId: "background-app-id",
+      });
+
+      expect(linked.ok).toBe(false);
+      expect(linked.error).toBe("Invalid token");
+
+      const status = await send({ type: "GET_BROKER_STATUS" });
+      expect(status.broker).toMatchObject({
+        state: "disconnected",
+        canRetry: false,
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.WebSocket = originalWebSocket;
     }
   });
 
@@ -336,6 +424,7 @@ describe("extension background", () => {
     expect(result.broker).toMatchObject({
       broker: "deriv",
       state: "disconnected",
+      authMode: "pat-otp",
       readOnly: true,
       tradingEnabled: false,
       balance: null,
@@ -348,6 +437,7 @@ describe("extension background", () => {
     const locked = await send({
       type: "LINK_DERIV",
       token: "deriv-background-token-123",
+      appId: "background-app-id",
     });
     expect(locked.ok).toBe(false);
     expect(locked.error).toMatch(/unlock/i);

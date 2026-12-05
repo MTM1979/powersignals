@@ -56,6 +56,47 @@ function installChrome(state, signals = SIGNALS.slice(0, 2)) {
           return;
         }
 
+        if (message.type === "LINK_DERIV") {
+          const account = {
+            broker: "deriv",
+            accountId: "CR-DEMO-1",
+            currency: "USD",
+            accountType: "demo",
+            server: null,
+            mode: "api-verified",
+            verified: true,
+            verifiedAt: "2026-01-01T00:00:00.000Z",
+          };
+          current = {
+            ...current,
+            accounts: {
+              deriv: account,
+              exness: current.accounts?.exness ?? null,
+            },
+            deriv: {
+              broker: "deriv",
+              state: "connected",
+              authMode: "pat-otp",
+              account,
+              balance: {
+                amount: 100,
+                currency: "USD",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+              balanceError: null,
+              readOnly: true,
+              tradingEnabled: false,
+              connectedAt: "2026-01-01T00:00:00.000Z",
+              lastMessageAt: "2026-01-01T00:00:00.000Z",
+              attempts: 0,
+              canRetry: true,
+              error: null,
+            },
+          };
+          callback({ ok: true, state: current });
+          return;
+        }
+
         callback({ ok: true, state: current });
       },
     },
@@ -163,6 +204,64 @@ describe("popup", () => {
     expect(document.getElementById("view").textContent).not.toContain("null");
   });
 
+  it("sends the Deriv App ID, links a session and clears the token field", async () => {
+    const { messages } = installChrome({
+      ...EMPTY_STATE,
+      hasVault: true,
+      unlocked: true,
+      accounts: { deriv: null, exness: null },
+      deriv: {
+        broker: "deriv",
+        state: "disconnected",
+        authMode: "pat-otp",
+        account: null,
+        balance: null,
+        balanceError: null,
+        readOnly: true,
+        tradingEnabled: false,
+        connectedAt: null,
+        lastMessageAt: null,
+        attempts: 0,
+        canRetry: false,
+        error: null,
+      },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    document.querySelector('[data-tab="accounts"]').click();
+    const derivForm = document.querySelector("details.form-card");
+    expect(derivForm.textContent).toContain("Deriv App ID");
+
+    const appInput = derivForm.querySelector(
+      'input[placeholder="App ID from your Deriv dashboard"]',
+    );
+    const tokenInput = derivForm.querySelector('input[type="password"]');
+    appInput.value = "app-123";
+    appInput.dispatchEvent(new Event("input", { bubbles: true }));
+    tokenInput.value = "deriv-popup-token-123";
+    tokenInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+    derivForm
+      .querySelector("form")
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(messages.find((message) => message.type === "LINK_DERIV")).toEqual({
+      type: "LINK_DERIV",
+      appId: "app-123",
+      token: "deriv-popup-token-123",
+    });
+
+    const view = document.getElementById("view");
+    expect(view.textContent).toContain("Deriv session · Connected");
+    expect(view.textContent).toContain("Account CR-DEMO-1");
+    expect(view.textContent).not.toContain("deriv-popup-token-123");
+    expect(view.textContent).not.toContain("Token scopes");
+    expect(view.querySelector('input[type="password"]').value).toBe("");
+  });
+
   it("shows a read-only Deriv session with identity, balance and disconnect", async () => {
     installChrome({
       ...EMPTY_STATE,
@@ -184,6 +283,7 @@ describe("popup", () => {
       deriv: {
         broker: "deriv",
         state: "connected",
+        authMode: "pat-otp",
         account: {
           broker: "deriv",
           accountId: "CR-DEMO-1",
@@ -192,7 +292,6 @@ describe("popup", () => {
         },
         balance: { amount: 250.5, currency: "USD", updatedAt: "2026-01-01T00:00:00.000Z" },
         balanceError: null,
-        scopes: ["read"],
         readOnly: true,
         tradingEnabled: false,
         connectedAt: "2026-01-01T00:00:00.000Z",
@@ -211,8 +310,9 @@ describe("popup", () => {
     expect(view.textContent).toContain("Deriv session · Connected");
     expect(view.textContent).toContain("Balance 250.5 USD");
     expect(view.textContent).toContain("Read-only");
-    expect(view.textContent).toContain("Token scopes: read");
+    expect(view.textContent).toContain("subscribes to balance only");
     expect(view.textContent).not.toContain("null");
+    expect(view.textContent).not.toContain("Token scopes");
     expect(
       [...view.querySelectorAll("button")].some(
         (button) => button.textContent === "Disconnect",
@@ -240,6 +340,7 @@ describe("popup", () => {
       deriv: {
         broker: "deriv",
         state: "error",
+        authMode: "pat-otp",
         account: {
           broker: "deriv",
           accountId: "CR-DEMO-1",
@@ -248,7 +349,6 @@ describe("popup", () => {
         },
         balance: null,
         balanceError: null,
-        scopes: ["read"],
         readOnly: true,
         tradingEnabled: false,
         connectedAt: null,

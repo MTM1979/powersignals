@@ -5,14 +5,14 @@ Powersignals deliberately implements two different levels of broker support. Nei
 | Capability | Deriv | Exness |
 | --- | --- | --- |
 | Account label stored | Yes | Yes |
-| Network verification | Yes, `authorize` | **No** |
-| Read-only balance | Yes, when the token allows it | No |
+| Network verification | Yes, documented PAT + REST account lookup + OTP WebSocket (not live-verified) | **No** |
+| Read-only balance | Yes, account-list balance plus a balance subscription | No |
 | Positions / orders | No | No |
 | Trade execution | No | No |
 | Withdrawals / transfers | No | No |
 | Password requested | No | No |
-| Reconnect | Bounded retries with the in-memory token | Not applicable |
-| Storage | Encrypted local vault; token in worker memory only | Encrypted local vault |
+| Reconnect | Bounded retries with a fresh account lookup and OTP | Not applicable |
+| Storage | Encrypted local vault; PAT, App ID and OTP URL in worker memory only | Encrypted local vault |
 | UI label | API verified · read-only | **Unverified local reference** |
 
 ## Deriv
@@ -20,29 +20,45 @@ Powersignals deliberately implements two different levels of broker support. Nei
 ### Flow
 
 ```text
-token pasted in popup
+App ID + PAT pasted in popup
         |
         v
-shape validation (6-128 chars, no whitespace)
+shape validation (no request yet)
         |
         v
-wss://ws.derivws.com/websockets/v3?app_id=1089
+GET https://api.derivws.com/trading/v1/options/accounts
+    Authorization: Bearer <PAT>
+    Deriv-App-ID: <App ID>
         |
-        |  { "authorize": "<token>", "req_id": 1 }
         v
-authorize response
+select one active account (demo-first, stable order)
         |
-        +-- error -> show provider message; no session; drop token
+        v
+POST https://api.derivws.com/trading/v1/options/accounts/{accountId}/otp
+    Authorization: Bearer <PAT>
+    Deriv-App-ID: <App ID>
         |
-        `-- account label -> keep token in worker memory only
-                              |
-                              |  { "balance": 1, "subscribe": 1, "req_id": 2 }
-                              v
-                         balance response -> display read-only amount
-                         provider error   -> display read-only error
+        v
+wss://api.derivws.com/trading/v1/options/ws/{demo|real}?otp=...
+        |
+        v
+connect directly; no auth message is sent
+        |
+        v
+{ "balance": 1, "subscribe": 1, "req_id": 1 }
+        |
+        +-- balance response -> display read-only amount
+        +-- provider error   -> display read-only error
 ```
 
-The implementation is in [`extension/lib/brokers.js`](../extension/lib/brokers.js). The token is a local variable and is not included in the account object, status snapshot, logs or message responses.
+The implementation is in [`extension/lib/brokers.js`](../extension/lib/brokers.js). The PAT is sent only in the `Authorization` header to `https://api.derivws.com`; it is never placed in a URL. The App ID is sent in the `Deriv-App-ID` header, as required for PAT authentication. The OTP WebSocket URL is validated against the exact documented host and account path before a socket is opened.
+
+The official references used are:
+
+- <https://developers.deriv.com/llms/authentication.md>
+- <https://developers.deriv.com/llms/get-accounts.md>
+- <https://developers.deriv.com/llms/websocket.md>
+- <https://developers.deriv.com/llms/balance.md>
 
 ### What is stored
 
@@ -60,31 +76,57 @@ On success the encrypted vault contains only the account label:
 }
 ```
 
-The token is not part of this object. It lives only in the background service worker's memory while the session is connected and is dropped on disconnect, vault lock, worker restart or failed authorization.
+The PAT, App ID and OTP WebSocket URL are not part of this object. They live only in the background service worker's memory while the link is active. The PAT is dropped on disconnect, vault lock, worker restart or an authentication failure. A first-link failure does not leave the PAT behind; a later transient reconnect failure can retain it for a manual retry until disconnect or lock.
 
 ### Read-only session
 
-- The popup shows connection state (`connected`, `connecting`, `reconnecting`, `error`, `disconnected`), the account label, the optional balance, token scopes when returned, the last provider error and a disconnect control.
-- The balance request uses `subscribe: 1`. Only the latest balance is displayed; the app does not keep a balance history.
-- If the token advertises scopes and neither `read` nor `trade` is present, the balance request is skipped and the reason is shown.
-- If scopes are absent, the balance request may be attempted. A provider error is displayed; it never implies trading permission.
-- Unexpected socket closes retry after 1 s, 3 s and 8 s. After those attempts the session enters `error` and offers a manual retry while the token remains in worker memory. Disconnecting, locking or restarting the worker drops it.
-- The extension sends no order, position, statement, transfer or withdrawal request.
+- The popup shows the connection state (`connected`, `connecting`, `reconnecting`, `error`, `disconnected`), the linked account label, the account type, the balance, the last provider error and disconnect/retry controls.
+- The account list response includes an initial balance. The session displays it and then sends `{ "balance": 1, "subscribe": 1, "req_id": 1 }`. A subscription update replaces the displayed amount.
+- The accounts, OTP and balance endpoints declare the `trade` scope. A PAT without that scope is rejected with a provider error; the extension does not claim a read-only token scope exists for this flow.
+- A balance response for a different account is rejected rather than displayed.
+- Unexpected socket closes retry after 1 s, 3 s and 8 s. Each retry repeats the account lookup and requests a fresh OTP URL, because an OTP is single-use. The retry stays on the previously linked account; if that account is no longer active, the session stops with an error rather than silently switching.
+- After the retry limit the session enters `error` and offers a manual retry while the PAT remains in worker memory. Disconnecting, locking or restarting the worker drops it.
+- The extension sends no order, position, statement, transfer or withdrawal request. The only request sent on the authenticated WebSocket is the balance subscription.
+
+### Account selection
+
+If the token can see several active accounts, the session selects the active **demo** account first, then the active **real** account. Within that group it uses a stable account-id order. This is a safety default for a demonstration, not a claim about which account the user intended. The selected account and type are shown in the popup. Disconnect and link again to select a different account.
+
+### Why a PAT instead of OAuth
+
+OAuth 2.0 Authorization Code + PKCE is the other documented authentication mode. Its code exchange must happen on a backend, never in a browser. Powersignals has no backend, so the extension accepts a user-supplied Personal Access Token instead. PAT authentication requires a `Deriv-App-ID` from an application registered in the Deriv dashboard; there is no default or demo App ID in this project.
 
 ### Verification caveats
 
-- **The app ID is a demo identifier.** `1089` is a public/demo ID used for this project. It is not a production app registration, an API partnership or a guarantee of availability. Deriv may rate-limit, restrict or change it.
-- **Real API behavior is not exercised by the test suite.** Unit tests use a fake WebSocket. The project does not claim that the endpoint, app ID, token format, scope response or balance behavior is currently valid for production. Verify against Deriv's current API documentation and terms before relying on it.
-- **Scopes are not fully enforced.** The extension reads `scopes` when Deriv returns them and avoids the balance request when the scope list clearly excludes read/trade. It does not enumerate every possible scope, and a successful `authorize` is not proof that a token is safe or read-only. Use the narrowest scope available and revoke the token when finished.
-- **The token is visible in transit.** WebSocket uses TLS, but the token is sent to Deriv as part of the authorization message. That is inherent to the API; the extension does not add any other network destination.
-- **Timeout and error handling are best-effort.** A 12-second authorization timeout and 8-second balance timeout close or surface the failure. Provider messages are trimmed and length-limited; they are not interpreted as account advice.
-- **No account ownership proof beyond the token.** A successful `authorize` proves that Deriv accepted the token. It does not prove that the person using the extension owns the underlying account.
-- **WebSocket host permission is unverified.** Chrome match patterns describe HTTP(S) origins. The manifest retains `https://ws.derivws.com/*` for the handshake origin, but this is not a verified WebSocket permission model.
+- **The App ID is user-supplied.** It must come from a registered Deriv application. The project does not hardcode `1089` or any other shared/demo identifier. App registration, approval, rate limits and availability are outside this project's control.
+- **Real API behavior is not exercised by the test suite.** Unit tests use a fake `fetch` and a fake WebSocket. The project does not claim that a real PAT, App ID, account list, OTP response or balance subscription currently works in production.
+- **The PAT may permit trading at Deriv.** The endpoints used here require the `trade` scope, so the token is not inherently read-only at the provider. The extension never sends a trade request, but a leaked token would carry whatever permissions Deriv granted. Use a dedicated token, use a demo account first, and revoke the token when finished.
+- **The OTP URL is a secret in transit.** It embeds a single-use password. It is opened directly, never written to storage, never rendered in the popup and redacted from provider error messages. Treat the service worker's memory as sensitive while the session is active.
+- **Timeout and error handling are best-effort.** REST requests time out after 12 seconds, balance after 8 seconds and socket open after 12 seconds. Provider messages are trimmed and length-limited; they are not interpreted as account advice.
+- **No account ownership proof beyond the token.** A successful account list and OTP session prove that Deriv accepted the PAT and App ID. They do not prove that the person using the extension owns the underlying account.
+- **WebSocket host permission is not a match pattern.** The manifest requests `https://api.derivws.com/*` for REST. Chrome match patterns do not describe `wss://`; Chrome's own WebSocket extension sample declares no host permission for its socket. This project relies on that behavior, but live WebSocket connectivity is **not verified** here.
 - **No production signature or store review.** The extension is loaded unpacked. Inspect the source before granting permissions.
 
-### Why a token instead of a password
+### Test coverage and what it does not prove
 
-A broker password would grant far more access than this extension needs and cannot be safely limited. An API token is revocable, can be scoped by the provider, and can be dropped when the session ends. The popup explicitly says never to paste a password.
+The automated suite covers:
+
+- PAT + App ID request headers, account response parsing and deterministic account selection.
+- OTP request path, exact-host/path URL validation and rejection of unexpected URLs.
+- 401/403 handling, malformed account payloads, missing fetch/WebSocket implementations and timeouts.
+- Balance subscription, provider balance errors, mismatched-account rejection and redaction of the PAT/OTP from errors.
+- Bounded reconnection with a fresh account lookup and OTP, account-switch prevention, exhausted-retry handling and manual retry.
+- Disconnect clearing the PAT and socket.
+- Exness local validation and unverified labelling.
+
+It does **not** prove:
+
+- That Deriv accepts any real PAT or App ID used with this extension.
+- That a real token carries the `trade` scope or which accounts it can see.
+- That a real OTP WebSocket opens or that balance is available in a given region.
+- That any Exness API exists or is permitted.
+- That the extension is free of browser-level vulnerabilities.
+- That the sample signals are profitable or suitable for any person.
 
 ## Exness
 
@@ -126,38 +168,14 @@ Both paths:
 
 The extension has **no order-entry API, no trading permission request and no automation loop**. Copying a plan is a text action, not an order. A balance read is not trading permission.
 
-## Test coverage and what it does not prove
-
-The automated suite covers:
-
-- Ciphertext contains no plaintext account marker, passphrase or Deriv token.
-- Wrong passphrase and tampered ciphertext are rejected.
-- Resealing uses a fresh IV.
-- Deriv success, provider error, unreadable response, timeout and malformed token paths.
-- Deriv balance subscription, missing-scope handling, balance provider errors and disconnect.
-- Bounded reconnection after an unexpected close, and retry refusal once the token is gone.
-- The background rejects broker changes while locked and rejects vault/broker messages from content scripts or foreign senders.
-- Exness accepts only the documented local format.
-- The manifest references only existing files, uses minimal permissions, sets a self-only CSP, never uses synced storage and does not evaluate strings as code.
-
-It does **not** prove:
-
-- That Deriv currently accepts app ID `1089`.
-- That a real Deriv account can be authorized with a given token scope.
-- That balance is available for a given token or region.
-- That any Exness API exists or is permitted.
-- That the extension is free of browser-level vulnerabilities.
-- That the sample signals are profitable or suitable for any person.
-
-Those are explicit unknowns, not hidden assumptions.
-
 ## Before using a real broker account
 
 1. Read the current broker API terms and token documentation.
-2. Use a demo account first where available.
-3. Use the narrowest token scope, preferably read-only.
-4. Revoke the token when finished.
-5. Confirm every order manually in the broker's own interface.
-6. Do not rely on this demonstration for production risk controls, compliance or record-keeping.
+2. Register your own Deriv application and use its App ID.
+3. Create a dedicated PAT with only the `trade` scope needed by the documented endpoints.
+4. Use a demo account first where available.
+5. Revoke the token when finished.
+6. Confirm every order manually in the broker's own interface.
+7. Do not rely on this demonstration for production risk controls, compliance or record-keeping.
 
 See the [risk statement](../README.md#risk-statement).

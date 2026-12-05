@@ -7,7 +7,7 @@ Powersignals is an original seven-page signal desk and a privacy-first Chromium 
 The web app and extension are deliberately separate:
 
 - The **web app** presents five market desks and two browser-bot pages with a consistent navigation shell. Each signal desk embeds an interactive dashboard with search, filters, sort, risk/reward, UTC age, status, direction and an explicit demo/delayed/live label.
-- The **extension** sits beside Deriv or Exness in Chromium browsers. It stores broker labels in a local encrypted vault, opens a read-only Deriv session when a token is supplied, shows the bundled demo plans, and copies a complete plan. It never places an order.
+- The **extension** sits beside Deriv or Exness in Chromium browsers. It stores broker labels in a local encrypted vault, opens a read-only Deriv session when a personal access token and App ID are supplied, shows the bundled demo plans, and copies a complete plan. It never places an order.
 
 ---
 
@@ -91,7 +91,7 @@ The zip is written to `dist-extension/`. It is a source archive for manual insta
 
 | Broker | What happens | Stored in the vault | Verification |
 | --- | --- | --- | --- |
-| **Deriv** | A pasted API token authorizes a read-only WebSocket session. The token stays in the background worker's memory only. The account label is sealed in the vault. If the token advertises a read/trade scope, the session subscribes to the balance; the result is displayed as read-only. Unexpected disconnects retry a bounded number of times. | Account label, currency, account type and verification timestamp | API-verified when Deriv returns an `authorize` response |
+| **Deriv** | A pasted personal access token and App ID are used against the documented REST account endpoint. The worker selects an active account, requests a single-use OTP, opens the OTP WebSocket directly and subscribes to balance. The token, App ID and OTP URL stay in the background worker's memory only. The account label is sealed in the vault. Unexpected disconnects retry a bounded number of times with a fresh account lookup and OTP. | Account label, currency, account type and verification timestamp | API-verified when the account list and OTP session succeed |
 | **Exness** | An account number and optional server label are validated locally. No network request is made. | Account number and server label | **Unverified local reference only** |
 
 The popup and overlay label the two paths differently. Exness is never presented as API-connected.
@@ -106,14 +106,14 @@ The popup and overlay label the two paths differently. Exness is never presented
 - Prove that a token belongs to the person using the extension
 - Provide a production guarantee for any broker API
 
-The extension has no trading permissions and no order-entry code. It can read the Deriv account balance only when the authorized token allows it; it never assumes trading permission from a successful login.
+The extension has no order-entry code. It uses the documented account-list and balance requests; it never assumes trading permission from a successful link.
 
 ## Security model
 
 - **Local-only storage.** The vault record is written to `chrome.storage.local`. The extension never calls `chrome.storage.sync`.
 - **Encryption at rest.** PBKDF2-SHA-256 with 310,000 iterations derives an AES-256 key; AES-256-GCM encrypts the vault payload with a fresh 96-bit IV on every save.
-- **No stored secrets.** The passphrase, derived key and Deriv token are never written to storage. The key exists only in the background service worker's memory and is dropped on lock, worker suspension or browser exit. The token is dropped on disconnect, lock, worker restart or a failed authorization.
-- **Read-only broker session.** The extension subscribes only to `balance`. It has no order, position, transfer or withdrawal request.
+- **No stored secrets.** The passphrase, derived key, Deriv PAT, App ID and OTP WebSocket URL are never written to storage. The key exists only in the background service worker's memory and is dropped on lock, worker suspension or browser exit. The PAT is dropped on disconnect, lock, worker restart or a failed authentication.
+- **Read-only session behavior.** The extension reads the Deriv account list and subscribes to `balance`. It has no order, position, transfer or withdrawal request. The token itself may still carry the provider's trade scope.
 - **Separate session boundary.** The popup asks the background worker for state; it never reads the encrypted record directly. Vault and broker messages are accepted only from extension pages, not from broker-page content scripts or foreign senders.
 - **Restricted storage access.** Where supported, `chrome.storage.local.setAccessLevel` limits the vault to trusted extension contexts so content scripts cannot read it.
 - **No remote code.** Manifest V3, a self-only extension-page CSP, no `eval`/`new Function`, no remote script imports and no runtime dependencies.
@@ -127,15 +127,17 @@ See [`SECURITY.md`](SECURITY.md) and [`docs/extension.md`](docs/extension.md).
 
 ### Deriv
 
-The extension connects to:
+The extension uses the documented PAT flow:
 
 ```text
-wss://ws.derivws.com/websockets/v3?app_id=1089
+GET  https://api.derivws.com/trading/v1/options/accounts
+POST https://api.derivws.com/trading/v1/options/accounts/{accountId}/otp
+WS   wss://api.derivws.com/trading/v1/options/ws/{demo|real}?otp=...
 ```
 
-`1089` is a public/demo app identifier used for this demonstration. Production availability, rate limits, token scopes and terms are **not verified**. Deriv can change or reject the endpoint at any time. The extension sends `authorize` and, when authorized, a `balance` subscription. It does not inspect or enforce every token scope, does not assume that a token can trade, and never sends a trade request. Use the narrowest-scope token available and revoke it when finished. Never paste a Deriv password.
+PAT authentication requires the App ID from a registered Deriv application. There is no default or demo App ID in this project. The accounts, OTP and balance endpoints declare the `trade` scope, so the token must carry it; the extension still never sends an order, position, transfer or withdrawal request. A token that carries trading authority is sensitive: use a dedicated token, start with a demo account and revoke it when finished. Never paste a Deriv password.
 
-The extension manifest retains a host permission for `https://ws.derivws.com/*`. Chrome match patterns describe HTTP(S) origins; they are not a verified WebSocket permission model. Treat the permission as part of the unverified demonstration, not as a production guarantee.
+The manifest requests `https://api.derivws.com/*` for the REST calls. Chrome match patterns do not describe `wss://`, so the OTP WebSocket has no separate host permission; Chrome's WebSocket sample declares none either. Production availability, App ID approval, rate limits, OTP behavior and WebSocket connectivity are **not verified**. Deriv can change or reject any endpoint at any time.
 
 ### Exness
 
@@ -183,14 +185,14 @@ The suite covers:
 - Demo generation, remote feed success/failure, local cache revalidation and feed labels
 - Vault encryption, wrong-passphrase rejection, tamper detection and resealing
 - The background message flow, locked-state enforcement, sender restrictions and auto-lock
-- Deriv authorization success, provider error, timeout, malformed input, balance scope handling, balance errors, disconnect and bounded reconnection
+- Deriv PAT + App ID headers, account selection, OTP URL validation, provider errors, timeouts, malformed input, balance errors, disconnect, bounded reconnection with a fresh OTP and retry-limit handling
 - Exness local-reference validation and unverified labelling
 - Demo signal shape, filtering and plan formatting
 - Popup vault gating, broker-session rendering and account-state rendering
 - The content-script shadow-DOM overlay
 - Manifest references, minimal permissions, CSP and a guard against synced storage or string-evaluated code
 
-Real Deriv network behavior is not exercised by the test suite. Provider availability, app ID permissions, token scopes and production API terms remain unverified.
+Real Deriv network behavior is not exercised by the test suite. Provider availability, real App ID acceptance, PAT scope behavior, OTP WebSocket connectivity and production API terms remain unverified.
 
 ## Project structure
 

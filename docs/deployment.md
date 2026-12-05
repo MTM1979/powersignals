@@ -150,7 +150,7 @@ Reload the extension after changing it. The extension is distributed separately 
 
 The repository workflow runs typecheck, tests, build and extension packaging. A green CI run proves those commands passed in that environment. It does not prove:
 
-- Real Deriv availability, app ID acceptance, token scopes or balance authorization
+- Real Deriv availability, App ID acceptance, PAT scopes, OTP issuance, WebSocket connectivity or balance authorization
 - Any Exness API behavior
 - Feed authorship, freshness or performance
 - A third-party security review

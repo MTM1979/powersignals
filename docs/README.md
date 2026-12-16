@@ -8,6 +8,7 @@
 - [Quantitative strategies](QUANTITATIVE_STRATEGIES.md)
 - [Signal scoring model](SIGNAL_SCORING_MODEL.md)
 - [Signal lifecycle](SIGNAL_LIFECYCLE.md)
+- [Live Deriv audit and clock alignment](LIVE_DERIV_AUDIT.md)
 - [Backtesting guide](BACKTESTING_GUIDE.md)
 - [Streaming API](WEBSOCKET_API.md)
 - [HTTP API reference](api-reference.md)

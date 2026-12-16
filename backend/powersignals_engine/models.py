@@ -8,6 +8,8 @@ always expose whether they are live, delayed, simulated or historical.
 from __future__ import annotations
 
 import math
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -16,8 +18,94 @@ from typing import Any
 UTC = timezone.utc
 
 
+class _MarketClock:
+    """UTC clock corrected to the market-data provider's server time.
+
+    Host clocks drift and may be wrong by hours. Deriv timestamps are server
+    epochs, so comparing them with an unadjusted host clock can mark an
+    in-progress candle as closed and a fresh tick as stale. The offset is
+    learned from the provider's ``time`` response; ``utc_now`` then returns
+    server-aligned UTC for market, signal and lifecycle timestamps.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._offset_seconds = 0.0
+        self._synced_at: datetime | None = None
+        self._source = "host"
+        self._samples = 0
+
+    def now(self) -> datetime:
+        with self._lock:
+            offset = self._offset_seconds
+        return datetime.fromtimestamp(time.time() - offset, tz=UTC)
+
+    def sync(
+        self,
+        server_epoch: float,
+        *,
+        source: str,
+        sampled_at: float | None = None,
+    ) -> None:
+        sampled = time.time() if sampled_at is None else float(sampled_at)
+        server_epoch = float(server_epoch)
+        if not math.isfinite(server_epoch):
+            raise ValueError("Market clock epoch must be finite.")
+        # Deriv's ``time`` value has whole-second precision. Use the midpoint
+        # of that second to avoid a systematic half-second bias.
+        observed_server = server_epoch + 0.5
+        offset = sampled - observed_server
+        with self._lock:
+            self._offset_seconds = offset
+            self._synced_at = datetime.fromtimestamp(observed_server, tz=UTC)
+            self._source = source
+            self._samples += 1
+
+    def reset(self) -> None:
+        with self._lock:
+            self._offset_seconds = 0.0
+            self._synced_at = None
+            self._source = "host"
+            self._samples = 0
+
+    def state(self) -> dict[str, Any]:
+        with self._lock:
+            offset = self._offset_seconds
+            synced_at = self._synced_at
+            source = self._source
+            samples = self._samples
+        now = datetime.fromtimestamp(time.time() - offset, tz=UTC)
+        return {
+            "offsetSeconds": round(offset, 3),
+            "syncedAt": synced_at,
+            "source": source,
+            "samples": samples,
+            "marketNow": now,
+        }
+
+
+_MARKET_CLOCK = _MarketClock()
+
+
 def utc_now() -> datetime:
-    return datetime.now(tz=UTC)
+    return _MARKET_CLOCK.now()
+
+
+def sync_market_clock(
+    server_epoch: float,
+    *,
+    source: str = "provider",
+    sampled_at: float | None = None,
+) -> None:
+    _MARKET_CLOCK.sync(server_epoch, source=source, sampled_at=sampled_at)
+
+
+def market_clock_state() -> dict[str, Any]:
+    return _MARKET_CLOCK.state()
+
+
+def reset_market_clock() -> None:
+    _MARKET_CLOCK.reset()
 
 
 def ensure_utc(value: datetime) -> datetime:

@@ -23,6 +23,7 @@ from .models import (
     CandleState,
     FeedMode,
     Instrument,
+    LifecycleEvent,
     LifecycleState,
     Market,
     RiskPlan,
@@ -204,6 +205,10 @@ class Engine:
                 f"{self.provider.status.feed_mode.value}."
             )
         await self.bootstrap()
+        # Bootstrap performs the first live history fetch, which synchronizes
+        # the market clock. Reset the start time after that sync so startedAt
+        # and uptime use Deriv-aligned time rather than the pre-sync host time.
+        self.started_at = utc_now()
         self.running = True
         self.started_successfully = True
         self._tasks = [
@@ -522,6 +527,14 @@ class Engine:
         active = self.repository.active_signals(instrument_key)
         updated: list[Signal] = []
         for signal in active:
+            if lifecycle.is_future_dated(signal, at=at):
+                event = lifecycle.retire_future_dated(signal, at=at)
+                if event is not None:
+                    lifecycle.apply_events(signal, [event])
+                    self.repository.append_events(signal, [event])
+                    updated.append(signal)
+                    await self._publish_signal_events(signal, [event])
+                continue
             new_events = []
             processed = max(
                 (
@@ -560,27 +573,35 @@ class Engine:
                 continue
             self.repository.append_events(signal, new_events)
             updated.append(signal)
-            payload = signal.to_frontend()
-            await self.broker.publish(
-                "signals",
-                "signal.updated",
-                {"signal": payload, "summary": signal.to_summary()},
-                dedupe_key=f"signal-updated:{signal.id}:{signal.lifecycle_state.value}",
-            )
-            for event in new_events:
-                await self.broker.publish(
-                    "lifecycle",
-                    "signal.lifecycle",
-                    event.to_dict(),
-                    dedupe_key=(
-                        f"lifecycle:{signal.id}:{event.to_state.value}:{iso(event.event_at)}"
-                    ),
-                )
-                if event.to_state is not LifecycleState.NEW and event.to_state is not LifecycleState.VALIDATING:
-                    await self.notifications.lifecycle(
-                        signal, event.to_state, event.reason
-                    )
+            await self._publish_signal_events(signal, new_events)
         return updated
+
+    async def _publish_signal_events(
+        self, signal: Signal, new_events: list[LifecycleEvent]
+    ) -> None:
+        payload = signal.to_frontend()
+        await self.broker.publish(
+            "signals",
+            "signal.updated",
+            {"signal": payload, "summary": signal.to_summary()},
+            dedupe_key=f"signal-updated:{signal.id}:{signal.lifecycle_state.value}",
+        )
+        for event in new_events:
+            await self.broker.publish(
+                "lifecycle",
+                "signal.lifecycle",
+                event.to_dict(),
+                dedupe_key=(
+                    f"lifecycle:{signal.id}:{event.to_state.value}:{iso(event.event_at)}"
+                ),
+            )
+            if event.to_state not in (
+                LifecycleState.NEW,
+                LifecycleState.VALIDATING,
+            ):
+                await self.notifications.lifecycle(
+                    signal, event.to_state, event.reason
+                )
 
     async def cancel_signal(
         self, signal_id: str, *, reason: str = "Signal cancelled by the operator."
@@ -882,7 +903,7 @@ class Engine:
         return {
             "version": self.settings.version,
             "startedAt": iso(self.started_at),
-            "uptimeSeconds": int((utc_now() - self.started_at).total_seconds()),
+            "uptimeSeconds": max(0, int((utc_now() - self.started_at).total_seconds())),
             "running": self.running,
             "startedSuccessfully": self.started_successfully,
             "provider": self.provider.name,

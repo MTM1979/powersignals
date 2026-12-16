@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
 from fastapi import (
@@ -29,7 +28,7 @@ from .backtest import BacktestRequest, Backtester
 from .config import Settings, load_settings
 from .engine import Engine
 from .instruments import get_instrument
-from .models import Market, iso
+from .models import Market, iso, utc_now
 from .provider_research import PROVIDER_RESEARCH
 from .providers import MarketDataProvider
 from .sessions import current_sessions
@@ -349,7 +348,7 @@ def create_app(
                 {
                     "type": "stream.ready",
                     "channels": channels,
-                    "at": iso(datetime.now(timezone.utc)),
+                    "at": iso(utc_now()),
                     "feedMode": engine.provider.status.feed_mode.value,
                     "policy": "Informational only. No execution.",
                 }
@@ -359,7 +358,7 @@ def create_app(
             ):
                 if event is None:
                     await websocket.send_json(
-                        {"type": "heartbeat", "at": iso(datetime.now(timezone.utc))}
+                        {"type": "heartbeat", "at": iso(utc_now())}
                     )
                 else:
                     await websocket.send_text(event.to_ws())

@@ -76,6 +76,12 @@ A signal expires when it exceeds `POWERSIGNALS_SIGNAL_MAX_AGE_HOURS` (default 24
 
 `POST /api/v1/signals/{id}/cancel` cancels an active signal with a bounded reason string. Cancellation is rejected for terminal signals and unknown IDs. The web UI and extension receive the update over the stream.
 
+## Clock recovery
+
+If a persisted active signal has a `published_at` more than two minutes after the synchronized market clock, the engine cancels it with a `CANCELLED` event and an explicit reason. Such a record can only come from a host clock that was ahead when it was written; it cannot be resolved against closed candles and would otherwise block the instrument until its skewed expiry.
+
+This is the one deliberate exception to the "a transition cannot predate the signal" rule. The event time is the corrected market time; the original `published_at` and `expires_at` are preserved so the defect remains auditable, while `updated_at` moves to the corrected event time. See [LIVE_DERIV_AUDIT.md](LIVE_DERIV_AUDIT.md).
+
 ## Duplicates and conflicts
 
 - Signal identity is deterministic from instrument, strategy, direction and publication candle. Re-publishing the same evaluation cannot create a second record.

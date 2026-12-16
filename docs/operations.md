@@ -76,7 +76,10 @@ The engine logs to the terminal that runs `npm run engine`. It has no file logge
 
 - `state`, `connectedAt`, `lastMessageAt`, `lastTickAt`;
 - `lastError`, `reconnects`, `stale`;
+- `clockOffsetSeconds`, `clockSource`, `clockSyncedAt`, `marketNow`;
 - counts of rejected ticks or candles where applicable.
+
+The market clock is synchronized from the provider's `time` response. If `clockSource` is `host`, no server-time sample has been received yet. A large `clockOffsetSeconds` means the host clock differs from the provider; feed-relative decisions are corrected, but the host clock should still be fixed for logs and other tools.
 
 The stream exposes `client`, `published`, `dropped`, replay size and last event ID. `dropped > 0` means a client fell behind and received a gap notice; it is not silent data loss.
 
@@ -124,8 +127,9 @@ Keys must exist in the registry. Unknown keys fail configuration; unverified sym
 | Failure | Behavior |
 | --- | --- |
 | Provider startup fails | API still starts; `/health` reports `ok:false` and `startupError`; UI shows unreachable/degraded |
-| Provider disconnects | Adapter reconnects with bound attempts; status shows `reconnects` and `lastError` |
-| No ticks for `STALE_SECONDS` | Provider marked stale; signals carry `stale`; analysis may still use last closed candles |
+| Provider disconnects | Adapter reconnects with jittered exponential backoff (1s to 30s); status shows `reconnects` and `lastError` |
+| No ticks for 90 seconds | Provider `stale` is true against the synchronized market clock; the engine watchdog uses `max(90, STALE_SECONDS)` for interruption notices and signal staleness; analysis may still use last closed candles |
+| Host clock differs from provider | `clockOffsetSeconds` exposes the difference; feed-relative decisions use provider time; future-dated persisted signals are cancelled |
 | History request fails | Instrument is skipped for that pass; the reason is exposed in market overview |
 | Stream client limit | SSE 503; WebSocket close 1013 |
 | Slow stream client | Oldest queued events dropped; `stream.gap` sent; client refetches |

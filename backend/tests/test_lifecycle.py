@@ -135,6 +135,24 @@ def test_cancel_and_terminal_guards() -> None:
         lifecycle.transition(signal, LifecycleState.ACTIVE)
 
 
+def test_future_dated_signal_is_retired_after_clock_sync() -> None:
+    signal = activated(published_at=BASE + timedelta(days=1))
+    assert lifecycle.is_future_dated(signal, at=BASE)
+    event = lifecycle.retire_future_dated(signal, at=BASE)
+    assert event is not None
+    assert event.to_state is LifecycleState.CANCELLED
+    assert event.event_at == BASE
+    assert "skewed host clock" in event.reason
+    lifecycle.apply_events(signal, [event])
+    assert signal.lifecycle_state.terminal
+    assert lifecycle.retire_future_dated(signal, at=BASE + timedelta(days=2)) is None
+
+
+def test_publication_within_clock_tolerance_is_not_future_dated() -> None:
+    signal = activated(published_at=BASE + timedelta(seconds=30))
+    assert not lifecycle.is_future_dated(signal, at=BASE)
+
+
 def test_resolution_uses_only_closed_m1_candles() -> None:
     signal = activated()
     unclosed = Candle(

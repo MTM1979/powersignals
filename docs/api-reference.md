@@ -70,6 +70,8 @@ Full engine status, including:
 
 Active provider status plus the provider research matrix and `twelveDataConfigured`. The research matrix is documented evaluation data; it is not a live entitlement check.
 
+Provider status includes the market-clock fields `clockOffsetSeconds`, `clockSource`, `clockSyncedAt` and `marketNow`. `clockSource` is `host` until a provider server-time response is received. `stale` is evaluated against the synchronized clock, not the host wall clock.
+
 ## Market and analysis
 
 ### `GET /api/v1/market/overview?market=forex`

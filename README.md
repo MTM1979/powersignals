@@ -95,13 +95,13 @@ signal + lifecycle events → SQLite → SSE/WebSocket → app + extension
 
 | Provider | Mode | Status |
 | --- | --- | --- |
-| Deriv public WebSocket | `live` | Short real tick and closed M1 aggregation verified; long-run uptime unverified |
+| Deriv public WebSocket | `live` | Short real tick, closed M1 aggregation and server-clock synchronization verified; long-run uptime unverified |
 | Simulated | `simulated` | Fully deterministic and covered by tests |
 | Twelve Data REST | `delayed` | Implemented; no real key available, so live behavior unverified |
 | Alpha Vantage | — | Evaluated, not implemented |
 | Polygon/Massive | — | Evaluated, not implemented; paid licence required |
 
-Deriv OTC index symbols are provider trackers, not exchange cash indices. See [DATA_PROVIDER_CONFIGURATION.md](docs/DATA_PROVIDER_CONFIGURATION.md) and [MARKET_DATA_ARCHITECTURE.md](docs/MARKET_DATA_ARCHITECTURE.md).
+Deriv OTC index symbols are provider trackers, not exchange cash indices. See [DATA_PROVIDER_CONFIGURATION.md](docs/DATA_PROVIDER_CONFIGURATION.md), [MARKET_DATA_ARCHITECTURE.md](docs/MARKET_DATA_ARCHITECTURE.md) and the [live Deriv audit](docs/LIVE_DERIV_AUDIT.md).
 
 ### Strategies and scoring
 
@@ -245,7 +245,7 @@ The frontend suite covers rendering and navigation for all seven routes, the int
 
 The backend suite covers aggregation, indicators and causality, price patterns, analysis, scoring bands and conflicts, the six strategies, risk geometry and cost rejection, lifecycle transitions and ambiguity, storage, providers, the engine orchestration, API contracts, SSE/WebSocket readiness and backtest assumptions.
 
-Executed results and their scope are recorded in [TESTING_AND_VALIDATION.md](docs/TESTING_AND_VALIDATION.md). Real Deriv behavior is not exercised by the automated suite; the short live tick/M1 check was a separate manual verification.
+Executed results and their scope are recorded in [TESTING_AND_VALIDATION.md](docs/TESTING_AND_VALIDATION.md). Real Deriv behavior is not exercised by the automated suite; the live tick, M1 and clock checks were separate manual verifications. The clock defect and its fix are documented in [LIVE_DERIV_AUDIT.md](docs/LIVE_DERIV_AUDIT.md).
 
 ## Project structure
 

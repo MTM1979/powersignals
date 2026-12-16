@@ -158,6 +158,36 @@ def test_engine_expires_untouched_signal(tmp_path) -> None:
     asyncio.run(scenario())
 
 
+def test_engine_retires_future_dated_signal_after_clock_sync(tmp_path) -> None:
+    async def scenario() -> None:
+        engine = Engine(settings_for(tmp_path), provider=SimulatedProvider(seed=1979))
+        await engine.provider.start()
+        try:
+            signal = make_signal(
+                signal_id="PS-SKEWED0001",
+                timeframe=Timeframe.M15,
+                published_at=BASE + timedelta(days=1),
+            )
+            events = lifecycle.activation_events(signal, at=signal.published_at)
+            lifecycle.apply_events(signal, events)
+            engine.repository.save_signal(signal, events)
+
+            updated = await engine.process_lifecycle(now=BASE)
+
+            assert [item.id for item in updated] == [signal.id]
+            loaded = engine.repository.get_signal(signal.id)
+            assert loaded is not None
+            assert loaded.lifecycle_state is LifecycleState.CANCELLED
+            assert loaded.events[-1].event_at == BASE
+            assert "skewed host clock" in loaded.events[-1].reason
+            assert engine.repository.active_signals() == []
+        finally:
+            await engine.provider.stop()
+            engine.repository.close()
+
+    asyncio.run(scenario())
+
+
 def test_engine_rejects_duplicate_signal_publication(tmp_path) -> None:
     async def scenario() -> None:
         engine = Engine(settings_for(tmp_path), provider=SimulatedProvider(seed=1979))

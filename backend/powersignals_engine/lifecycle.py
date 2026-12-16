@@ -13,7 +13,7 @@ The engine records every transition as a separate timestamped event.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .models import (
     Candle,
@@ -59,6 +59,13 @@ ALLOWED: dict[LifecycleState, set[LifecycleState]] = {
     LifecycleState.EXPIRED: set(),
     LifecycleState.CANCELLED: set(),
 }
+
+
+# A signal is published during the analysis of a closed candle, so its stored
+# publication time may trail the market clock by processing latency but can
+# never legitimately lead it. This tolerance absorbs sub-second scheduling
+# noise without accepting a record produced by a skewed host clock.
+FUTURE_PUBLICATION_TOLERANCE = timedelta(minutes=2)
 
 
 class LifecycleError(ValueError):
@@ -308,6 +315,45 @@ def cancel(
         at=at or utc_now(),
         price=None,
         reason=reason,
+    )
+
+
+def is_future_dated(signal: Signal, *, at: datetime) -> bool:
+    """Report whether the stored publication time cannot be genuine."""
+
+    return signal.published_at > ensure_utc(at) + FUTURE_PUBLICATION_TOLERANCE
+
+
+def retire_future_dated(
+    signal: Signal, *, at: datetime
+) -> LifecycleEvent | None:
+    """Cancel a signal recorded with a publication time after the market clock.
+
+    Such a record was written while the host clock was ahead of the market
+    clock, so its publication and expiry timestamps are not comparable with
+    closed candles. The transition deliberately bypasses the usual
+    "cannot predate the signal" guard: the guard protects normal transitions,
+    while this event exists precisely to close an impossible record. The
+    original stored timestamps are left untouched so the defect stays
+    auditable.
+    """
+
+    if signal.lifecycle_state.terminal:
+        return None
+    event_at = ensure_utc(at)
+    return LifecycleEvent(
+        signal_id=signal.id,
+        from_state=signal.lifecycle_state,
+        to_state=LifecycleState.CANCELLED,
+        event_at=event_at,
+        price=None,
+        reason=(
+            "Cancelled after market-clock synchronization because the stored "
+            "publication time is in the future; the record came from a skewed "
+            "host clock and cannot be resolved against closed candles."
+        ),
+        candle_time=None,
+        sequence=len(signal.events) + 1,
     )
 
 

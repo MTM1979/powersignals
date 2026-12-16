@@ -37,19 +37,27 @@ Defaults: `127.0.0.1:8000`, Deriv public provider, SQLite at `backend/data/power
 - Health: `http://127.0.0.1:8000/health`
 - Engine status: `http://127.0.0.1:8000/api/v1/engine`
 
+The engine synchronizes `utc_now` to Deriv's server time. Candle closure, staleness, expiry and sessions use that market clock, not the host wall clock. Provider status reports `clockOffsetSeconds`, `clockSource`, `clockSyncedAt` and `marketNow`.
+
 ## Test
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest
 ```
 
 Tests run with the simulated provider and temporary SQLite databases. They do not place orders or depend on a live provider.
+
+A read-only live check of the Deriv clock and candle closure is available from the repository root:
+
+```powershell
+backend\.venv\Scripts\python.exe backend\scripts\verify_deriv_clock.py
+```
 
 ## Package layout
 
 | Module | Responsibility |
 | --- | --- |
-| `models.py` | Domain models and the frontend JSON contract |
+| `models.py` | Domain models, the frontend JSON contract and the provider-synchronized market clock |
 | `config.py` | Environment settings, bounds and defaults |
 | `instruments.py` | Exact provider symbol registry, precision, sessions |
 | `indicators.py` | Causal technical indicators |
@@ -91,6 +99,7 @@ Never commit keys or the database.
 ## Invariants
 
 - Closed candles only for final signals.
+- Feed-relative decisions use the provider-synchronized clock, not the host wall clock.
 - One active signal per instrument.
 - No volume fabrication.
 - Confidence is not a probability.
@@ -99,4 +108,4 @@ Never commit keys or the database.
 - Bounded stream resources.
 - No live execution.
 
-See [docs/MARKET_DATA_ARCHITECTURE.md](../docs/MARKET_DATA_ARCHITECTURE.md), [docs/SIGNAL_LIFECYCLE.md](../docs/SIGNAL_LIFECYCLE.md), [docs/BACKTESTING_GUIDE.md](../docs/BACKTESTING_GUIDE.md) and [docs/api-reference.md](../docs/api-reference.md).
+See [docs/MARKET_DATA_ARCHITECTURE.md](../docs/MARKET_DATA_ARCHITECTURE.md), [docs/SIGNAL_LIFECYCLE.md](../docs/SIGNAL_LIFECYCLE.md), [docs/LIVE_DERIV_AUDIT.md](../docs/LIVE_DERIV_AUDIT.md), [docs/BACKTESTING_GUIDE.md](../docs/BACKTESTING_GUIDE.md) and [docs/api-reference.md](../docs/api-reference.md).

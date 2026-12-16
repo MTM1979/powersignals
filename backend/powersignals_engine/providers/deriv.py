@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
+import time
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..models import (
@@ -22,11 +24,15 @@ from ..models import (
     Tick,
     Timeframe,
     iso,
+    market_clock_state,
+    sync_market_clock,
     utc_now,
 )
 from .base import ProviderError
 
 DERIV_PUBLIC_URL = "wss://api.derivws.com/trading/v1/options/ws/public"
+CLOCK_RESYNC_SECONDS = 60.0
+CANDLE_CLOSE_GRACE_SECONDS = 0.5
 
 
 class DerivProvider:
@@ -81,6 +87,40 @@ class DerivProvider:
         self.status.state = "connected"
         self.status.last_error = None
 
+    def _record_server_time(
+        self, payload: dict[str, Any], *, sampled_at: float | None = None
+    ) -> None:
+        epoch = payload.get("time")
+        if isinstance(epoch, bool) or not isinstance(epoch, (int, float)):
+            return
+        try:
+            sync_market_clock(
+                float(epoch), source="deriv-public", sampled_at=sampled_at
+            )
+        except ValueError:
+            return
+        now = utc_now()
+        self.status.last_message_at = now
+        if self.status.connected_at is not None and self.status.connected_at > now:
+            self.status.connected_at = now
+
+    async def sync_clock(self) -> None:
+        """Anchor the engine clock to Deriv's server time.
+
+        Deriv candles and ticks are stamped with server epochs. The host clock
+        is not trusted for closure or staleness decisions because a skewed
+        host clock would mark an in-progress candle as closed.
+        """
+
+        sent_at = time.time()
+        response = await self._request({"time": 1})
+        received_at = time.time()
+        # The server stamped its response somewhere between send and receive.
+        # Using the midpoint removes half the round-trip as a systematic bias.
+        self._record_server_time(
+            response, sampled_at=(sent_at + received_at) / 2.0
+        )
+
     async def _request(self, payload: dict[str, Any], *, retry: bool = True) -> dict[str, Any]:
         async with self._history_lock:
             if self._stopped:
@@ -126,6 +166,13 @@ class DerivProvider:
     async def fetch_candles(
         self, instrument: Instrument, timeframe: Timeframe, count: int = 260
     ) -> list[Candle]:
+        clock = market_clock_state()
+        synced_at = clock.get("syncedAt")
+        if (
+            not isinstance(synced_at, datetime)
+            or (utc_now() - synced_at).total_seconds() > CLOCK_RESYNC_SECONDS
+        ):
+            await self.sync_clock()
         response = await self._request(
             {
                 "ticks_history": instrument.provider_symbol,
@@ -170,12 +217,20 @@ class DerivProvider:
                     self._tick_socket = socket
                     self.status.state = "streaming"
                     self.status.connected_at = utc_now()
+                    self._request_id += 1
+                    time_request_id = self._request_id
+                    time_sent_at = time.time()
+                    await socket.send(
+                        json.dumps({"time": 1, "req_id": time_request_id})
+                    )
                     for instrument in instruments:
+                        self._request_id += 1
                         await socket.send(
                             json.dumps(
                                 {
                                     "ticks": instrument.provider_symbol,
                                     "subscribe": 1,
+                                    "req_id": self._request_id,
                                 }
                             )
                         )
@@ -186,6 +241,15 @@ class DerivProvider:
                         try:
                             payload = json.loads(raw)
                         except (TypeError, json.JSONDecodeError):
+                            continue
+                        if payload.get("msg_type") == "time" or (
+                            payload.get("req_id") == time_request_id
+                            and "time" in payload
+                        ):
+                            self._record_server_time(
+                                payload,
+                                sampled_at=(time_sent_at + time.time()) / 2.0,
+                            )
                             continue
                         if payload.get("error"):
                             self.status.last_error = str(
@@ -219,7 +283,7 @@ class DerivProvider:
                 self.status.last_error = str(exc)
                 self.status.reconnects += 1
                 self._tick_socket = None
-                await asyncio.sleep(delay)
+                await asyncio.sleep(delay * random.uniform(0.8, 1.2))
                 delay = min(30.0, delay * 1.8)
             finally:
                 self._tick_socket = None
@@ -231,6 +295,11 @@ class DerivProvider:
             self.status.last_tick_at is None
             or (utc_now() - self.status.last_tick_at).total_seconds() > 90
         )
+        clock = market_clock_state()
+        payload["clockOffsetSeconds"] = clock["offsetSeconds"]
+        payload["clockSource"] = clock["source"]
+        payload["clockSyncedAt"] = iso(clock["syncedAt"])
+        payload["marketNow"] = iso(clock["marketNow"])
         return payload
 
 
@@ -241,6 +310,7 @@ def parse_deriv_candles(
     now: datetime | None = None,
 ) -> list[Candle]:
     at = now or utc_now()
+    closed_before = at - timedelta(seconds=CANDLE_CLOSE_GRACE_SECONDS)
     candles = []
     for row in rows:
         try:
@@ -257,7 +327,7 @@ def parse_deriv_candles(
             )
         except (KeyError, TypeError, ValueError):
             continue
-        if candle.close_time <= at:
+        if candle.close_time <= closed_before:
             candle = Candle(
                 symbol=candle.symbol,
                 timeframe=candle.timeframe,

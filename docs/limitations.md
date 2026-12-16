@@ -4,7 +4,8 @@ This page records what the delivered 2.0.0 platform does not do or has not verif
 
 ## Data and providers
 
-- **One live source was verified.** Deriv public WebSocket data returned a real `frxEURUSD` tick and a closed M1 candle aggregated from ticks. Long-run stability, reconnection under network failure, multi-day uptime and rate behavior were not verified.
+- **One live source was verified.** Deriv public WebSocket data returned a real `frxEURUSD` tick, a closed M1 candle aggregated from ticks, and a synchronized server clock. The live audit found and fixed a host-clock defect that misclassified the in-progress candle as closed and fresh ticks as stale. Long-run stability, reconnection under network failure, multi-day uptime and rate behavior were not verified. See [LIVE_DERIV_AUDIT.md](LIVE_DERIV_AUDIT.md).
+- **No SignalBots engine access.** Only the public signal feed was observable. Entry prices were compared with Deriv candles as output-level evidence; equivalence of signal logic, parameters or execution is not established.
 - **No paid keys were available.** Twelve Data is implemented as a delayed REST-history adapter but was not exercised against a real key. Its symbol mappings, entitlements and delay are unverified.
 - **Alpha Vantage and Polygon/Massive are not implemented.** They were evaluated only. There is no hidden fallback.
 - **Deriv OTC index symbols are provider trackers**, not exchange-traded cash indices. They are labelled as such.
@@ -53,6 +54,8 @@ This page records what the delivered 2.0.0 platform does not do or has not verif
 - The extension is unpacked/manual. There is no Chrome Web Store listing, update channel or signing policy.
 - Exness remains an unverified local reference. No Exness API call is made.
 - The Deriv account link reads the account list and subscribes to balance. It does not read positions, statements or trade history, and it cannot trade.
+- No authenticated Deriv request was exercised. `authorize`, account streams, proposal, buy, sell and cancellation remain unverified.
+- A host clock that is wrong can still affect tools outside the engine. The engine corrects feed-relative decisions from Deriv's server time, but the host clock should be fixed for logs and unrelated software.
 - No deployment URL, commercial licence or paid data subscription is included.
 
 ## Claims this project does not make
@@ -62,4 +65,6 @@ This page records what the delivered 2.0.0 platform does not do or has not verif
 - That a backtest predicts future returns.
 - That a provider feed is complete, uninterrupted or licensed for redistribution.
 - That the platform is ready to manage real money.
-- That live-provider behavior was verified beyond the short Deriv check described above.
+- That live-provider behavior was verified beyond the short Deriv checks described above.
+- That Power signals produces the same signals as SignalBots on identical inputs.
+- That the platform can place, modify or close a Deriv order.

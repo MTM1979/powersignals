@@ -5,7 +5,7 @@ This document describes how market observations move from an authorized provider
 ## Principles
 
 1. **Provider adapters, not provider coupling.** Every source implements the same `MarketDataProvider` protocol. The engine, analysis and strategies do not import a provider SDK directly.
-2. **UTC everywhere.** Provider timestamps are normalized to timezone-aware UTC datetimes before storage or analysis.
+2. **UTC everywhere, anchored to the market clock.** Provider timestamps are normalized to timezone-aware UTC datetimes. Feed-relative decisions use a clock synchronized to the provider's server time, not the host wall clock.
 3. **Declared provenance.** Every provider status carries a `FeedMode`: `live`, `delayed`, `simulated` or `historical`. The UI never upgrades a label.
 4. **Closed candles only for final signals.** A signal is generated from completed candles unless a strategy explicitly records an intrabar override. Candle confirmation is a first-class field.
 5. **No invented values.** Missing volume, missing sessions, stale quotes and unsupported symbols remain explicitly unavailable.
@@ -91,14 +91,30 @@ signal + lifecycle events → SQLite → SSE/WebSocket → web app/extension
 - The closed candle carries `is_closed=True`; the open bucket is never used for a final signal.
 - Late ticks do not rewrite a closed candle. The next history refresh reconciles the provider's final candle.
 
+### Market clock alignment
+
+Deriv candles and ticks carry server epochs. A host clock can be wrong by hours, so the engine does not use host time for closure, staleness, expiry or sessions.
+
+- `models.utc_now()` returns host time corrected by a process-wide offset.
+- The Deriv adapter requests `{"time":1}` before the first history fetch, on every tick-stream connection, and when the last sync is older than 60 seconds.
+- The local observation time is the midpoint of the request's send and receive times; the server epoch is treated as whole-second precision and shifted to the middle of that second. This removes half the round-trip as a systematic bias.
+- A candle is marked closed only after its close boundary has passed by a 0.5-second grace.
+- Provider status exposes `clockOffsetSeconds`, `clockSource`, `clockSyncedAt` and `marketNow`.
+- A signal whose stored publication time is more than two minutes ahead of the synchronized clock is cancelled with an explicit lifecycle event. Its original timestamps are preserved for audit.
+- The repeatable live check is `backend/scripts/verify_deriv_clock.py`.
+
+This behavior was added after a live audit found that a host clock one day fast caused the in-progress M1 candle to be marked closed and a fresh tick to be marked stale. See [LIVE_DERIV_AUDIT.md](LIVE_DERIV_AUDIT.md).
+
 ### Reconnection and staleness
 
 - The Deriv adapter opens a dedicated history WebSocket and a separate tick WebSocket.
 - Requests are serialized where the protocol requires it; a reconnect closes the old socket and re-subscribes.
-- The provider status exposes `state`, `connectedAt`, `lastMessageAt`, `lastTickAt`, `lastError`, `reconnects` and `stale`.
-- A watchdog marks the provider stale when the newest observation exceeds `POWERSIGNALS_STALE_SECONDS` (default 180 seconds).
+- Reconnect delay starts at 1 second, grows by 1.8× to a 30-second cap, and is jittered by 0.8–1.2× to avoid synchronized retry storms.
+- The provider status exposes `state`, `connectedAt`, `lastMessageAt`, `lastTickAt`, `lastError`, `reconnects`, `stale` and the clock fields.
+- The provider reports `stale` when no tick has arrived for 90 seconds. The engine watchdog uses `max(90, POWERSIGNALS_STALE_SECONDS)` for interruption notices and per-signal staleness.
 - The engine keeps publishing status even when the provider is stale, so the UI can show the degradation.
 - On stream reconnect, the client receives a snapshot or a replay gap event; it never assumes continuity.
+- A tick that crosses a skipped bucket closes the prior aggregated candle and opens a new bucket. Missing buckets are not fabricated; the next history refresh reconciles provider OHLC.
 
 ### Failover
 
@@ -125,7 +141,7 @@ Indexes cover symbol, market, strategy, timeframe, creation time and lifecycle s
 
 ## Known limitations
 
-- Deriv public data is the only live source exercised against a real endpoint in this repository. A short real tick and a closed M1 aggregation were verified; long-run stability, reconnection under network failure and multi-day uptime are not.
+- Deriv public data is the only live source exercised against a real endpoint in this repository. Live checks verified a real tick, a closed M1 aggregation, server-clock synchronization, and correct in-progress-candle handling. Long-run stability, reconnection under network failure and multi-day uptime are not verified. See [LIVE_DERIV_AUDIT.md](LIVE_DERIV_AUDIT.md).
 - Twelve Data, Alpha Vantage and Polygon/Massive require credentials and licensing review. Their adapters are either REST-history-only or absent; see [DATA_PROVIDER_CONFIGURATION.md](DATA_PROVIDER_CONFIGURATION.md).
 - Deriv OTC trackers are not exchange cash indices.
 - Spot forex and Deriv synthetic instruments do not supply genuine centralized volume. Volume indicators remain unavailable.

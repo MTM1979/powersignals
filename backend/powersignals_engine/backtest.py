@@ -28,6 +28,7 @@ from .models import (
     RiskPlan,
     Timeframe,
     iso,
+    utc_now,
 )
 from .risk import build_risk_plan
 from .scoring import score_decision
@@ -257,7 +258,7 @@ class Backtester:
                 "costs": "configured spread and slippage ticks",
                 "exitPolicy": "TP3 or stop or maximum holding period",
             },
-            "generatedAt": datetime.now(timezone.utc)
+            "generatedAt": utc_now()
             .isoformat(timespec="milliseconds")
             .replace("+00:00", "Z"),
             "segments": [segment.to_dict() for segment in segments],

@@ -31,6 +31,7 @@ from .models import (
     Timeframe,
     iso,
     parse_iso,
+    utc_now,
 )
 
 SCHEMA = """
@@ -189,7 +190,7 @@ class Repository:
     def upsert_candles(self, candles: list[Candle]) -> int:
         if not candles:
             return 0
-        received_at = iso(datetime.now(timezone.utc))
+        received_at = iso(utc_now())
         rows = [
             (
                 candle.symbol,
@@ -490,7 +491,7 @@ class Repository:
                     key,
                     kind,
                     signal_id,
-                    iso(datetime.now(timezone.utc)),
+                    iso(utc_now()),
                     json.dumps(payload, default=str),
                 ),
             )
@@ -523,7 +524,7 @@ class Repository:
                 """,
                 (
                     backtest_id,
-                    iso(datetime.now(timezone.utc)),
+                    iso(utc_now()),
                     json.dumps(request, default=str),
                     json.dumps(result, default=str),
                 ),

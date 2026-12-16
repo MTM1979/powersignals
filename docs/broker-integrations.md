@@ -1,6 +1,6 @@
 # Broker integrations
 
-Powersignals deliberately implements two different levels of broker support. Neither path can trade.
+Powersignals deliberately implements two different levels of broker support. Neither path can trade. No authenticated Deriv request was exercised in the live audit; see [LIVE_DERIV_AUDIT.md](LIVE_DERIV_AUDIT.md) for the verified public-feed scope and the unverified account scope.
 
 The Python engine's Deriv **public market-data** connection (history and ticks) is separate from the extension's **account link**. The engine uses no account token; the extension's PAT/OTP flow reads the account list and balance only. Neither path shares credentials with the other.
 

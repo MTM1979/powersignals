@@ -25,6 +25,8 @@ The default provider uses:
 
 The instrument registry maps internal keys such as `EUR/USD` to exact Deriv symbols such as `frxEURUSD`. The mapping was checked against the public symbol list. A short real request returned a `frxEURUSD` tick and a closed M1 candle aggregated from ticks.
 
+The adapter synchronizes the engine clock to Deriv's `time` response before using candle closure or staleness. This is required because host clocks can be wrong by hours, while Deriv epochs are server time. Provider status reports `clockOffsetSeconds`, `clockSource`, `clockSyncedAt` and `marketNow`. The live check is `backend/scripts/verify_deriv_clock.py`; the defect that motivated it is documented in [LIVE_DERIV_AUDIT.md](LIVE_DERIV_AUDIT.md).
+
 Deriv OTC index symbols are **provider trackers**. They are not the exchange-traded cash index. The registry and coverage notes say so explicitly. Do not describe them as the cash market.
 
 The public endpoint needs no API key. The extension's separate Deriv account link uses a personal access token and App ID; that credential is never used by the Python engine and never written to disk.
@@ -130,7 +132,9 @@ The extension reads the same engine at `http://127.0.0.1:8000` (configured in `e
 | Symptom | Check |
 | --- | --- |
 | `TWELVE_DATA_API_KEY is required` | Set the key in the same PowerShell session that runs `npm run engine` |
-| Provider status `stale` | Check network access, provider status page and `POWERSIGNALS_STALE_SECONDS` |
+| Provider status `stale` | Check network access, provider status page and `POWERSIGNALS_STALE_SECONDS`; compare `providerStatus.marketNow` with `clockSyncedAt` |
+| `clockSource` is `host` | The engine has not received a Deriv `time` response yet; check the WebSocket connection |
+| `clockOffsetSeconds` is unexpectedly large | The host clock differs from Deriv server time; the engine corrects feed-relative decisions, but fix the host clock for logs and other tools |
 | No signals for an instrument | Check the registry mapping, provider availability, session and rejection reason in `/api/v1/market/overview` |
 | Engine reachable but `running: false` | Read the startup error in the console or `/api/v1/engine` |
 | Browser blocks SSE/CORS | Add the app origin to `POWERSIGNALS_CORS_ORIGINS` and restart |

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -17,6 +18,7 @@ from powersignals_engine.models import (
     ScoreResult,
     Signal,
     Timeframe,
+    reset_market_clock,
 )
 
 UTC = timezone.utc
@@ -180,3 +182,12 @@ def make_signal(
 @pytest.fixture()
 def signal() -> Signal:
     return make_signal()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_market_clock() -> Iterator[None]:
+    """Keep server-clock synchronization from leaking between tests."""
+
+    reset_market_clock()
+    yield
+    reset_market_clock()

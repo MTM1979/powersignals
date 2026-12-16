@@ -75,7 +75,11 @@ describe("integrated signal dashboard", () => {
       expect(card).toHaveAttribute("data-mode", "demo");
       expect(within(card).getByText("Entry")).toBeInTheDocument();
       expect(within(card).getByText("Stop loss")).toBeInTheDocument();
-      expect(within(card).getByText("TP4")).toBeInTheDocument();
+      if (card.getAttribute("data-direction") === "WAIT") {
+        expect(within(card).queryByText("TP1")).not.toBeInTheDocument();
+      } else {
+        expect(within(card).getByText("TP4")).toBeInTheDocument();
+      }
     }
   });
 

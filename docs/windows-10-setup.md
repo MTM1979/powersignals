@@ -1,10 +1,12 @@
-# Windows 10 setup
+# Windows 10 setup (demo only)
+
+> This page covers the static demo app and extension without the Python engine. For the full 2.0.0 setup, including the engine, provider configuration and SQLite storage, use [WINDOWS_10_SETUP.md](WINDOWS_10_SETUP.md).
 
 This guide gets the demo app and the unpacked Chromium extension running on Windows 10 without administrator rights.
 
 ## 1. Install Node.js
 
-Use the version pinned in [`.nvmrc`](.nvmrc) (currently `24.15.0`). Either method works:
+Use the version pinned in [`.nvmrc`](../.nvmrc) (currently `24.15.0`). Either method works:
 
 ### Option A: nvm-windows
 

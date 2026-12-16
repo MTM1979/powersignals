@@ -2,6 +2,8 @@
 
 Powersignals deliberately implements two different levels of broker support. Neither path can trade.
 
+The Python engine's Deriv **public market-data** connection (history and ticks) is separate from the extension's **account link**. The engine uses no account token; the extension's PAT/OTP flow reads the account list and balance only. Neither path shares credentials with the other.
+
 | Capability | Deriv | Exness |
 | --- | --- | --- |
 | Account label stored | Yes | Yes |

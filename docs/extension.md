@@ -5,9 +5,10 @@ Powersignals ships a Manifest V3 extension in [`extension/`](../extension). It i
 ## What it does
 
 - Shows the bundled demo signal snapshot in a toolbar popup and in a floating panel on Deriv and Exness pages.
+- Reads the optional local engine snapshot and merges live WebSocket signal events, with bounded reconnects, id-based dedupe and gap refetch. Falls back to the bundled demo snapshot when the engine is unavailable.
 - Filters the snapshot by market.
-- Shows direction, entry, stop loss, four take-profit levels, timeframe, status, risk/reward, UTC publication time and age. WAIT ideas carry no invented levels.
-- Copies a complete plan: symbol, direction, timeframe, entry, stop loss and four targets, with a demo and risk label. WAIT ideas copy without invented levels.
+- Shows direction, entry, stop loss, three engine targets or four legacy demo targets, timeframe, status, risk/reward, UTC publication time and age. Engine plans also show strategy, confidence/band, candle state and stale state. WAIT ideas carry no invented levels.
+- Copies a complete plan with a demo/live/simulated/historical and risk label. WAIT ideas copy without invented levels.
 - Creates a passphrase-protected local vault.
 - Supports two deliberately different broker paths:
   - **Deriv:** documented PAT → REST account lookup → OTP WebSocket session, with the PAT and OTP URL held in worker memory only; encrypted account label; read-only balance; bounded reconnection with a fresh OTP.
@@ -38,9 +39,13 @@ The app origin is configured in [`extension/lib/config.js`](../extension/lib/con
 ```js
 export const APP_URL = "http://127.0.0.1:5173";
 export const APP_BOARD_PATH = "/signals/forex#signal-board";
+export const ENGINE_URL = "http://127.0.0.1:8000";
+export const ENGINE_STREAM_URL =
+  "ws://127.0.0.1:8000/api/v1/ws?channels=signals,engine";
+export const AUTO_LOCK_MINUTES = 30;
 ```
 
-`content.js` receives the app and board URLs from the background worker, so a single configuration change covers the popup and the overlay. Reload the extension after changing it.
+`content.js` receives the app and board URLs from the background worker, so a single configuration change covers the popup and the overlay. Reload the extension after changing it. If the engine is not running, the extension shows the bundled demo snapshot and labels it as demo.
 
 ## Architecture
 
@@ -55,10 +60,11 @@ background.js (service worker, module)
   |-- lib/vault.js            PBKDF2 / AES-GCM primitives
   |-- lib/storage.js          chrome.storage.local adapter
   |-- lib/brokers.js          Deriv read-only session + Exness local validation
+  |-- lib/engine.js           local engine snapshot + WebSocket bridge
   `-- lib/signals.js          bundled demo feed
 
 content.js (broker page)
-  |-- small bundled demo feed from GET_SIGNALS
+  |-- small bundled demo feed or engine feed from GET_SIGNALS
   `-- shadow-DOM panel, no broker DOM reads or writes
 ```
 
@@ -66,10 +72,11 @@ content.js (broker page)
 
 | Module | Owns |
 | --- | --- |
-| `lib/config.js` | App origin, board path, auto-lock duration |
+| `lib/config.js` | App origin, board path, engine URL/stream URL, auto-lock duration |
 | `lib/vault.js` | Key derivation, encryption, decryption, record validation |
 | `lib/storage.js` | The single `chrome.storage.local` key |
 | `lib/brokers.js` | Deriv session state machine and Exness reference validation |
+| `lib/engine.js` | Bounded engine snapshot fetch, strict normalization, dedupe, WebSocket merge and reconnect |
 | `lib/signals.js` | Demo signal data and text formatting |
 | `background.js` | Message router, vault session, Deriv session, alarm lifecycle |
 | `popup.js` | Popup state, forms, filters, broker status and copy actions |

@@ -13,6 +13,7 @@ import {
   writeVaultRecord,
 } from "./lib/storage.js";
 import { MARKET_LABELS, getSignals } from "./lib/signals.js";
+import { EngineFeed } from "./lib/engine.js";
 
 const AUTO_LOCK_ALARM = "powersignals-auto-lock";
 const AUTO_LOCK_MS = AUTO_LOCK_MINUTES * 60_000;
@@ -48,6 +49,20 @@ try {
 let session = null;
 /** In-memory Deriv session. The token is never written to storage. */
 let deriv = null;
+
+/**
+ * Optional local engine. Its snapshot is memory-only and disposable: a
+ * suspended service worker rebuilds it from HTTP on the next request.
+ */
+const engineFeed = new EngineFeed({
+  onChange: () => {
+    try {
+      chrome.runtime.sendMessage({ type: "ENGINE_SIGNALS_UPDATED" })?.catch?.(() => {});
+    } catch {
+      // No popup is open; the next GET_SIGNALS returns the current snapshot.
+    }
+  },
+});
 
 function error(message) {
   return { ok: false, error: message };
@@ -217,12 +232,32 @@ async function handleMessage(message, sender = {}) {
       if (market !== "all" && !(market in MARKET_LABELS)) {
         return error("Unknown market.");
       }
+
+      const snapshot = await engineFeed.ensureFresh();
+      if (snapshot) {
+        engineFeed.start().catch(() => {});
+        return {
+          ok: true,
+          source: "engine",
+          signals:
+            market === "all"
+              ? snapshot.signals
+              : snapshot.signals.filter((signal) => signal.market === market),
+          marketLabels: MARKET_LABELS,
+          appUrl: APP_URL,
+          boardPath: APP_BOARD_PATH,
+          engine: engineFeed.describe(),
+        };
+      }
+
       return {
         ok: true,
+        source: "demo",
         signals: getSignals(market),
         marketLabels: MARKET_LABELS,
         appUrl: APP_URL,
         boardPath: APP_BOARD_PATH,
+        engine: engineFeed.describe(),
       };
     }
 

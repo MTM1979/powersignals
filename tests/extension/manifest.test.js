@@ -23,11 +23,18 @@ describe("extension package", () => {
       false,
     );
     expect(manifest.host_permissions).not.toContain("<all_urls>");
+    expect(manifest.host_permissions).toContain("http://127.0.0.1:8000/*");
+    expect(manifest.host_permissions).toContain("ws://127.0.0.1:8000/*");
+    const insecure = manifest.host_permissions.filter(
+      (value) =>
+        /^(http|ws):\/\//.test(value) &&
+        !/^(http|ws):\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(value),
+    );
+    expect(insecure).toEqual([]);
     expect(manifest.background.type).toBe("module");
     expect(manifest.content_security_policy.extension_pages).toContain(
       "script-src 'self'",
     );
-    expect(JSON.stringify(manifest)).not.toMatch(/http:\/\//);
   });
 
   it("references only files that exist and never uses synced storage", () => {

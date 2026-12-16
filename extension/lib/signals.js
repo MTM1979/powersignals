@@ -268,6 +268,8 @@ export function formatTime(publishedAt) {
 export function modeLabel(mode) {
   if (mode === "live") return "Live";
   if (mode === "delayed") return "Delayed";
+  if (mode === "simulated") return "Simulated";
+  if (mode === "historical") return "Historical";
   return "Demo";
 }
 
@@ -297,6 +299,18 @@ export function formatPlan(signal) {
     `Risk/reward ${signal.riskReward == null ? "—" : `${signal.riskReward.toFixed(1)}R`}`,
     `Published ${formatTime(signal.publishedAt)}`,
     `Plan ${signal.id} - ${modeLabel(signal.mode)} feed`,
+  );
+
+  if (signal.engine?.confidence != null) {
+    lines.push(
+      `Setup score ${signal.engine.confidence}/100 (${signal.engine.confidenceLabel}) - deterministic, not a win probability`,
+    );
+  }
+  if (signal.engine?.candleStateLabel) {
+    lines.push(`Confirmation ${signal.engine.candleStateLabel}`);
+  }
+
+  lines.push(
     "Informational only - not financial advice. Place every order manually.",
   );
   return lines.join("\n");

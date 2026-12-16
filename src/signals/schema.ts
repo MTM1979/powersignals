@@ -1,8 +1,14 @@
 import type {
+  CandleState,
+  ConfidenceBand,
+  LifecycleState,
   MarketKey,
   Signal,
   SignalDirection,
+  SignalEngine,
+  SignalLifecycleEvent,
   SignalMode,
+  SignalScore,
   SignalStatus,
   Timeframe,
 } from "../data/types";
@@ -51,6 +57,7 @@ const TIMEFRAMES: readonly Timeframe[] = [
   "30m",
   "1h",
   "4h",
+  "1d",
 ];
 
 const DIRECTIONS: readonly SignalDirection[] = ["BUY", "SELL", "WAIT"];
@@ -67,13 +74,48 @@ const STATUSES: readonly SignalStatus[] = [
   "expired",
 ];
 
-const MODES: readonly SignalMode[] = ["demo", "delayed", "live"];
+const MODES: readonly SignalMode[] = [
+  "demo",
+  "delayed",
+  "live",
+  "simulated",
+  "historical",
+];
+
+const CONFIDENCE_BANDS: readonly ConfidenceBand[] = [
+  "very_strong",
+  "strong",
+  "moderate",
+  "no_trade",
+];
+
+const CANDLE_STATES: readonly CandleState[] = [
+  "intrabar",
+  "candle_confirmed",
+  "higher_timeframe_confirmed",
+];
+
+const LIFECYCLE_STATES: readonly LifecycleState[] = [
+  "NEW",
+  "VALIDATING",
+  "ACTIVE",
+  "TARGET_1_HIT",
+  "TARGET_2_HIT",
+  "TARGET_3_HIT",
+  "STOP_LOSS_HIT",
+  "EXPIRED",
+  "CANCELLED",
+];
 
 const MAX_ID = 40;
 const MAX_SYMBOL = 24;
 const MAX_NOTE = 600;
 const MAX_SOURCE = 80;
 const MAX_SESSION = 40;
+const MAX_ENGINE_TEXT = 240;
+const MAX_ENGINE_LONG_TEXT = 2000;
+const MAX_ENGINE_EVENTS = 100;
+const MAX_ENGINE_COMPONENTS = 16;
 const DEFAULT_MAX_SIGNALS = 250;
 const FUTURE_TOLERANCE_MS = 5 * 60_000;
 
@@ -94,8 +136,301 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function isIsoTimestamp(value: unknown): value is string {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
 function issue(path: string, message: string): SignalIssue {
   return { path, message };
+}
+
+function readEngineText(
+  record: Record<string, unknown>,
+  key: string,
+  path: string,
+  max: number,
+  issues: SignalIssue[],
+): string {
+  const value = record[key];
+  if (typeof value !== "string" || value.trim().length === 0 || value.length > max) {
+    issues.push(issue(path, `Expected a non-empty string of at most ${max} characters.`));
+    return "";
+  }
+  return value;
+}
+
+function readEngineInteger(
+  record: Record<string, unknown>,
+  key: string,
+  path: string,
+  min: number,
+  max: number,
+  issues: SignalIssue[],
+): number {
+  const value = record[key];
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+    issues.push(issue(path, `Expected an integer from ${min} to ${max}.`));
+    return min;
+  }
+  return value as number;
+}
+
+function readEngineIso(
+  record: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: SignalIssue[],
+  nullable: boolean,
+): string | null {
+  const value = record[key];
+  if (nullable && value === null) return null;
+  if (!isIsoTimestamp(value)) {
+    issues.push(issue(path, "Expected an ISO-8601 timestamp."));
+    return null;
+  }
+  return value;
+}
+
+function readStringList(
+  value: unknown,
+  path: string,
+  maxItems: number,
+  maxLength: number,
+  issues: SignalIssue[],
+): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > maxItems) {
+    issues.push(issue(path, `Expected at most ${maxItems} text entries.`));
+    return undefined;
+  }
+  const out: string[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (typeof entry !== "string" || entry.length > maxLength) {
+      issues.push(issue(`${path}.${index}`, `Expected text of at most ${maxLength} characters.`));
+      return undefined;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
+function parseSignalScore(
+  input: unknown,
+  issues: SignalIssue[],
+): SignalScore | undefined {
+  if (input === undefined) return undefined;
+  if (!isRecord(input)) {
+    issues.push(issue("engine.score", "Score metadata must be an object."));
+    return undefined;
+  }
+
+  const direction = input.direction;
+  if (direction !== "BUY" && direction !== "SELL") {
+    issues.push(issue("engine.score.direction", "Score direction must be BUY or SELL."));
+  }
+  const band = input.band;
+  if (!isOneOf(band, CONFIDENCE_BANDS)) {
+    issues.push(issue("engine.score.band", "Unknown confidence band."));
+  }
+  const confidence = readEngineInteger(input, "confidence", "engine.score.confidence", 0, 100, issues);
+  const correlationPenalty = readEngineInteger(
+    input,
+    "correlationPenalty",
+    "engine.score.correlationPenalty",
+    0,
+    100,
+    issues,
+  );
+  if (typeof input.publishable !== "boolean") {
+    issues.push(issue("engine.score.publishable", "Publishable must be a boolean."));
+  }
+
+  const components: SignalScore["components"] = [];
+  if (!Array.isArray(input.components) || input.components.length > MAX_ENGINE_COMPONENTS) {
+    issues.push(issue("engine.score.components", "Components must be a bounded array."));
+  } else {
+    for (const [index, raw] of input.components.entries()) {
+      const path = `engine.score.components.${index}`;
+      if (!isRecord(raw)) {
+        issues.push(issue(path, "A score component must be an object."));
+        continue;
+      }
+      const weight = raw.weight;
+      const score = raw.score;
+      const weighted = raw.weighted;
+      if (!isFiniteNumber(weight) || weight < 0 || weight > 1) {
+        issues.push(issue(`${path}.weight`, "Weight must be between 0 and 1."));
+      }
+      if (!isFiniteNumber(score) || score < 0 || score > 1) {
+        issues.push(issue(`${path}.score`, "Score must be between 0 and 1."));
+      }
+      if (!isFiniteNumber(weighted) || weighted < 0 || weighted > 1) {
+        issues.push(issue(`${path}.weighted`, "Weighted score must be between 0 and 1."));
+      }
+      components.push({
+        key: readEngineText(raw, "key", `${path}.key`, 60, issues),
+        label: readEngineText(raw, "label", `${path}.label`, 80, issues),
+        weight: isFiniteNumber(weight) ? weight : 0,
+        score: isFiniteNumber(score) ? score : 0,
+        weighted: isFiniteNumber(weighted) ? weighted : 0,
+        group: readEngineText(raw, "group", `${path}.group`, 40, issues),
+        note: readEngineText(raw, "note", `${path}.note`, MAX_ENGINE_TEXT, issues),
+      });
+    }
+  }
+
+  return {
+    direction: direction === "BUY" || direction === "SELL" ? direction : "BUY",
+    confidence,
+    band: isOneOf(band, CONFIDENCE_BANDS) ? band : "no_trade",
+    bandLabel: readEngineText(input, "bandLabel", "engine.score.bandLabel", 40, issues),
+    publishable: input.publishable === true,
+    components,
+    conflicts: readStringList(input.conflicts, "engine.score.conflicts", 20, MAX_ENGINE_TEXT, issues) ?? [],
+    correlationPenalty,
+    explanation: readEngineText(
+      input,
+      "explanation",
+      "engine.score.explanation",
+      MAX_ENGINE_LONG_TEXT,
+      issues,
+    ),
+    disclaimer: readEngineText(input, "disclaimer", "engine.score.disclaimer", 300, issues),
+  };
+}
+
+function parseLifecycleEvent(
+  input: unknown,
+  index: number,
+  issues: SignalIssue[],
+): SignalLifecycleEvent | null {
+  const path = `engine.events.${index}`;
+  if (!isRecord(input)) {
+    issues.push(issue(path, "A lifecycle event must be an object."));
+    return null;
+  }
+  const to = input.to;
+  if (!isOneOf(to, LIFECYCLE_STATES)) {
+    issues.push(issue(`${path}.to`, "Unknown lifecycle state."));
+  }
+  const from = input.from;
+  if (from !== null && !isOneOf(from, LIFECYCLE_STATES)) {
+    issues.push(issue(`${path}.from`, "Unknown lifecycle state."));
+  }
+  const price = input.price;
+  if (price !== null && (!isFiniteNumber(price) || price <= 0)) {
+    issues.push(issue(`${path}.price`, "Event price must be positive or null."));
+  }
+  return {
+    signalId: readEngineText(input, "signalId", `${path}.signalId`, MAX_ID, issues),
+    from: from === null ? null : isOneOf(from, LIFECYCLE_STATES) ? from : null,
+    to: isOneOf(to, LIFECYCLE_STATES) ? to : "NEW",
+    at: readEngineIso(input, "at", `${path}.at`, issues, false) ?? "",
+    price: isFiniteNumber(price) && price > 0 ? price : null,
+    reason: readEngineText(input, "reason", `${path}.reason`, 300, issues),
+    candleTime: readEngineIso(input, "candleTime", `${path}.candleTime`, issues, true),
+    sequence: readEngineInteger(input, "sequence", `${path}.sequence`, 0, 1_000_000, issues),
+  };
+}
+
+function parseSignalEngine(
+  input: unknown,
+): { engine?: SignalEngine; issues: SignalIssue[] } {
+  if (input === undefined) return { issues: [] };
+  if (!isRecord(input)) {
+    return { issues: [issue("engine", "Engine metadata must be an object.")] };
+  }
+
+  const issues: SignalIssue[] = [];
+  const confidenceBand = input.confidenceBand;
+  const candleState = input.candleState;
+  const lifecycleState = input.lifecycleState;
+  const feedMode = input.feedMode;
+
+  const engine: SignalEngine = {
+    strategy: readEngineText(input, "strategy", "engine.strategy", 60, issues),
+    strategyLabel: readEngineText(input, "strategyLabel", "engine.strategyLabel", 60, issues),
+    confidence: readEngineInteger(input, "confidence", "engine.confidence", 0, 100, issues),
+    confidenceBand: isOneOf(confidenceBand, CONFIDENCE_BANDS) ? confidenceBand : "no_trade",
+    confidenceLabel: readEngineText(input, "confidenceLabel", "engine.confidenceLabel", 40, issues),
+    lifecycleState: isOneOf(lifecycleState, LIFECYCLE_STATES) ? lifecycleState : "NEW",
+    candleState: isOneOf(candleState, CANDLE_STATES) ? candleState : "intrabar",
+    candleStateLabel: readEngineText(input, "candleStateLabel", "engine.candleStateLabel", 60, issues),
+    feedMode: isOneOf(feedMode, MODES) ? feedMode : "demo",
+    feedLabel: readEngineText(input, "feedLabel", "engine.feedLabel", 40, issues),
+    dataAt: readEngineIso(input, "dataAt", "engine.dataAt", issues, true),
+    updatedAt: readEngineIso(input, "updatedAt", "engine.updatedAt", issues, false) ?? "",
+    stale: input.stale === true,
+  };
+
+  if (!isOneOf(confidenceBand, CONFIDENCE_BANDS)) {
+    issues.push(issue("engine.confidenceBand", "Unknown confidence band."));
+  }
+  if (!isOneOf(candleState, CANDLE_STATES)) {
+    issues.push(issue("engine.candleState", "Unknown candle state."));
+  }
+  if (!isOneOf(lifecycleState, LIFECYCLE_STATES)) {
+    issues.push(issue("engine.lifecycleState", "Unknown lifecycle state."));
+  }
+  if (!isOneOf(feedMode, MODES)) {
+    issues.push(issue("engine.feedMode", "Unknown engine feed mode."));
+  }
+  if (typeof input.stale !== "boolean") {
+    issues.push(issue("engine.stale", "Stale must be a boolean."));
+  }
+  if (input.publishedCandleAt !== undefined) {
+    engine.publishedCandleAt = readEngineIso(
+      input,
+      "publishedCandleAt",
+      "engine.publishedCandleAt",
+      issues,
+      true,
+    );
+  }
+  if (input.expiresAt !== undefined) {
+    engine.expiresAt = readEngineIso(input, "expiresAt", "engine.expiresAt", issues, true);
+  }
+  for (const key of ["atr", "spreadCost"] as const) {
+    if (input[key] === undefined) continue;
+    const value = input[key];
+    if (!isFiniteNumber(value) || value < 0 || value > 1e12) {
+      issues.push(issue(`engine.${key}`, "Expected a non-negative finite number."));
+    } else {
+      engine[key] = value;
+    }
+  }
+  if (input.instrumentKey !== undefined) {
+    engine.instrumentKey = readEngineText(
+      input,
+      "instrumentKey",
+      "engine.instrumentKey",
+      MAX_ID,
+      issues,
+    );
+  }
+  const evidence = readStringList(input.evidence, "engine.evidence", 30, MAX_ENGINE_LONG_TEXT, issues);
+  if (evidence) engine.evidence = evidence;
+  const overrides = readStringList(input.overrides, "engine.overrides", 20, MAX_ENGINE_TEXT, issues);
+  if (overrides) engine.overrides = overrides;
+
+  const score = parseSignalScore(input.score, issues);
+  if (score) engine.score = score;
+
+  if (input.events !== undefined) {
+    if (!Array.isArray(input.events) || input.events.length > MAX_ENGINE_EVENTS) {
+      issues.push(issue("engine.events", "Events must be a bounded array."));
+    } else {
+      const events: SignalLifecycleEvent[] = [];
+      for (const [index, raw] of input.events.entries()) {
+        const event = parseLifecycleEvent(raw, index, issues);
+        if (event) events.push(event);
+      }
+      engine.events = events;
+    }
+  }
+
+  if (issues.length > 0) return { issues };
+  return { engine, issues };
 }
 
 /**
@@ -130,6 +465,7 @@ export function parseSignal(
   const source = input.source;
   const session = input.session;
   const note = input.note;
+  const engineInput = input.engine;
 
   if (
     typeof id !== "string" ||
@@ -159,7 +495,9 @@ export function parseSignal(
     issues.push(issue("status", "Unknown signal status."));
   }
   if (!isOneOf(mode, MODES)) {
-    issues.push(issue("mode", "Mode must be demo, delayed or live."));
+    issues.push(
+      issue("mode", "Mode must be demo, delayed, live, simulated or historical."),
+    );
   }
   if (
     !Number.isInteger(precision) ||
@@ -221,8 +559,8 @@ export function parseSignal(
     if (!isFiniteNumber(stopLoss) || stopLoss <= 0) {
       issues.push(issue("stopLoss", "Directional signals need a positive stop loss."));
     }
-    if (!Array.isArray(takeProfits) || takeProfits.length !== 4) {
-      issues.push(issue("takeProfits", "Provide exactly four take-profit levels."));
+    if (!Array.isArray(takeProfits) || (takeProfits.length !== 3 && takeProfits.length !== 4)) {
+      issues.push(issue("takeProfits", "Provide three or four take-profit levels."));
     } else {
       for (const [index, target] of takeProfits.entries()) {
         if (!isFiniteNumber(target) || target <= 0) {
@@ -236,7 +574,7 @@ export function parseSignal(
     if (
       isFiniteNumber(entry) &&
       isFiniteNumber(stopLoss) &&
-      levels.length === 4 &&
+      (levels.length === 3 || levels.length === 4) &&
       direction === "BUY"
     ) {
       if (stopLoss >= entry) {
@@ -249,7 +587,7 @@ export function parseSignal(
     if (
       isFiniteNumber(entry) &&
       isFiniteNumber(stopLoss) &&
-      levels.length === 4 &&
+      (levels.length === 3 || levels.length === 4) &&
       direction === "SELL"
     ) {
       if (stopLoss <= entry) {
@@ -260,6 +598,9 @@ export function parseSignal(
       }
     }
   }
+
+  const engineResult = parseSignalEngine(engineInput);
+  issues.push(...engineResult.issues);
 
   if (issues.length > 0) return { ok: false, issues };
 
@@ -282,6 +623,7 @@ export function parseSignal(
       source: source as string,
       session: session as string | undefined,
       note: note as string,
+      engine: engineResult.engine,
     },
   };
 }

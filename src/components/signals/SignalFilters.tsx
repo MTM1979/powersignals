@@ -32,6 +32,7 @@ const TIMEFRAME_ORDER: Array<Timeframe | "all"> = [
   "30m",
   "1h",
   "4h",
+  "1d",
 ];
 
 const DIRECTIONS: Array<{ value: DirectionFilter; label: string }> = [

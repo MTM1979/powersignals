@@ -12,6 +12,7 @@ import {
 
 const view = document.getElementById("view");
 const vaultChip = document.getElementById("vault-chip");
+const feedNote = document.getElementById("feed-note");
 const toastEl = document.getElementById("toast");
 const openApp = document.getElementById("open-app");
 const tabs = [...document.querySelectorAll(".popup-tab")];
@@ -23,6 +24,8 @@ const state = {
   busy: false,
   error: "",
   signals: [],
+  signalsSource: "demo",
+  engine: null,
   marketLabels: { ...MARKET_LABELS },
   vault: {
     hasVault: false,
@@ -234,8 +237,18 @@ function renderSignals() {
         ? h(
             "div",
             { class: "empty-panel" },
-            h("strong", { text: "No demo plans for this market" }),
-            h("span", { text: "Choose another filter." }),
+            h("strong", {
+              text:
+                state.signalsSource === "engine"
+                  ? "No active engine setups"
+                  : "No demo plans for this market",
+            }),
+            h("span", {
+              text:
+                state.signalsSource === "engine"
+                  ? "The engine publishes only validated setups above its confidence floor."
+                  : "Choose another filter.",
+            }),
           )
         : h(
             "div",
@@ -244,6 +257,8 @@ function renderSignals() {
           );
   }
 
+  const isEngine = state.signalsSource === "engine";
+
   return [
     h(
       "div",
@@ -251,17 +266,23 @@ function renderSignals() {
       h(
         "div",
         {},
-        h("h1", { text: "Latest demo plans" }),
+        h("h1", { text: isEngine ? "Quantitative setups" : "Latest demo plans" }),
         h("p", {
-          text: `${state.signals.length || "—"} illustrative plans · direction, entry, stop and four targets`,
+          text: `${state.signals.length || "—"} ${isEngine ? "engine" : "illustrative"} plans · direction, entry, stop and three or four targets`,
         }),
       ),
     ),
     h(
       "div",
       { class: "view-note" },
-      h("strong", { text: "Demo feed." }),
-      " Sample data, not live prices or an execution record. Every order is manual.",
+      h("strong", {
+        text: isEngine
+          ? `${state.engine?.feedLabel ?? "Simulated"} engine feed.`
+          : "Demo feed.",
+      }),
+      isEngine
+        ? " Deterministic technical setups from the local engine. Confidence is not a win probability and every order is manual."
+        : " Sample data, not live prices or an execution record. Every order is manual.",
     ),
     errorNode(),
     chips,
@@ -338,16 +359,18 @@ function signalRow(signal) {
         "Stop loss",
         h("strong", { text: formatPrice(signal.stopLoss, signal.precision) }),
       ),
-      ...[0, 1, 2, 3].map((index) =>
-        h(
-          "span",
-          {},
-          `TP${index + 1}`,
-          h("strong", {
-            text: formatPrice(signal.takeProfits[index], signal.precision),
-          }),
+      ...[0, 1, 2, 3]
+        .filter((index) => index < signal.takeProfits.length)
+        .map((index) =>
+          h(
+            "span",
+            {},
+            `TP${index + 1}`,
+            h("strong", {
+              text: formatPrice(signal.takeProfits[index], signal.precision),
+            }),
+          ),
         ),
-      ),
       h(
         "span",
         {},
@@ -377,7 +400,11 @@ function signalRow(signal) {
       { class: "signal-row-foot" },
       h("span", {
         class: "signal-id",
-        text: `${signal.id} · ${modeLabel(signal.mode)} · ${formatAge(signal.publishedAt)}`,
+        text: `${signal.id} · ${modeLabel(signal.mode)} · ${formatAge(signal.publishedAt)}${
+          signal.engine?.confidence != null
+            ? ` · ${signal.engine.confidence}/100 setup score`
+            : ""
+        }`,
       }),
       copy,
     ),
@@ -865,6 +892,16 @@ function render() {
   vaultChip.dataset.state = chip.key;
   vaultChip.textContent = chip.label;
 
+  if (feedNote) {
+    const isEngine = state.signalsSource === "engine";
+    feedNote.replaceChildren(
+      h("span", { class: "dot", attrs: { "aria-hidden": "true" } }),
+      isEngine
+        ? `${state.engine?.feedLabel ?? "Simulated"} engine · no auto-trading`
+        : "Demo feed · no auto-trading",
+    );
+  }
+
   for (const tab of tabs) {
     const active = tab.dataset.tab === state.tab;
     tab.classList.toggle("is-active", active);
@@ -900,10 +937,24 @@ Promise.all([
   if (signalResult.ok) {
     state.signals = signalResult.signals;
     state.marketLabels = signalResult.marketLabels;
+    state.signalsSource = signalResult.source === "engine" ? "engine" : "demo";
+    state.engine = signalResult.engine ?? null;
   }
   if (!stateResult.ok && !signalResult.ok) {
     state.error = stateResult.error ?? "Could not reach the background service.";
   }
   state.loading = false;
   render();
+});
+
+/** Refresh rows when the engine streams a new or updated signal. */
+chrome.runtime.onMessage?.addListener((message) => {
+  if (!message || message.type !== "ENGINE_SIGNALS_UPDATED") return;
+  send({ type: "GET_SIGNALS", market: "all" }).then((result) => {
+    if (!result.ok) return;
+    state.signals = result.signals;
+    state.signalsSource = result.source === "engine" ? "engine" : "demo";
+    state.engine = result.engine ?? null;
+    if (state.tab === "signals") render();
+  });
 });

@@ -3,6 +3,7 @@ import { Check, Clock3, Copy, Maximize2 } from "lucide-react";
 import type { MarketConfig, Signal } from "../../data/types";
 import { copyText } from "../../utils/clipboard";
 import {
+  confidenceTone,
   formatPrice,
   formatRiskReward,
   formatSignalAge,
@@ -42,6 +43,18 @@ export function signalPlan(signal: Signal): string {
     `Risk/reward ${formatRiskReward(signal.riskReward)}`,
     `Published ${formatUtcTime(signal.publishedAt)}`,
     `Status ${statusLabel(signal.status)}`,
+  );
+
+  if (signal.engine) {
+    lines.push(
+      `Strategy ${signal.engine.strategyLabel}`,
+      `Confidence ${signal.engine.confidence}/100 (${signal.engine.confidenceLabel}) - deterministic setup score, not a win probability`,
+      `Confirmation ${signal.engine.candleStateLabel}`,
+      `Data ${modeLabel(signal.engine.feedMode)}${signal.engine.stale ? " - stale" : ""}`,
+    );
+  }
+
+  lines.push(
     `Plan ${signal.id} - not financial advice. Place every order manually.`,
   );
   return lines.join("\n");
@@ -110,6 +123,24 @@ export function SignalCard({ signal, market, now = Date.now(), onOpen }: SignalC
         <span className="signal-age">{formatSignalAge(signal.publishedAt, now)}</span>
       </div>
 
+      {signal.engine && (
+        <div className="engine-strip" aria-label="Engine metadata">
+          <span
+            className={cn(
+              "confidence-chip",
+              `confidence-chip--${confidenceTone(signal.engine.confidenceBand)}`,
+            )}
+            title="Deterministic setup score. This is not a win probability."
+          >
+            <strong>{signal.engine.confidence}</strong>
+            <span>/100 · {signal.engine.confidenceLabel}</span>
+          </span>
+          <span className="engine-strategy">{signal.engine.strategyLabel}</span>
+          <span className="engine-candle">{signal.engine.candleStateLabel}</span>
+          {signal.engine.stale && <span className="stale-chip">Stale data</span>}
+        </div>
+      )}
+
       <div className="level-grid">
         <div className="level-cell level-cell--entry">
           <span>Entry</span>
@@ -119,7 +150,7 @@ export function SignalCard({ signal, market, now = Date.now(), onOpen }: SignalC
           <span>Stop loss</span>
           <strong>{formatPrice(signal.stopLoss, signal.precision)}</strong>
         </div>
-        {[0, 1, 2, 3].map((index) => (
+        {signal.takeProfits.map((target, index) => (
           <div
             key={`${signal.id}-tp-${index}`}
             className={cn(
@@ -128,9 +159,7 @@ export function SignalCard({ signal, market, now = Date.now(), onOpen }: SignalC
             )}
           >
             <span>TP{index + 1}</span>
-            <strong>
-              {formatPrice(signal.takeProfits[index] ?? null, signal.precision)}
-            </strong>
+            <strong>{formatPrice(target, signal.precision)}</strong>
           </div>
         ))}
       </div>
@@ -141,7 +170,7 @@ export function SignalCard({ signal, market, now = Date.now(), onOpen }: SignalC
         </p>
       ) : (
         <div className="signal-progress" aria-hidden="true">
-          {[0, 1, 2, 3].map((index) => (
+          {signal.takeProfits.map((_, index) => (
             <span
               key={index}
               className={cn(

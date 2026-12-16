@@ -17,6 +17,10 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .engine-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .playbook-grid,
   .feature-grid,
   .session-cards,
@@ -195,6 +199,19 @@
 
   .dashboard-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .engine-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .confidence-mix-note {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .score-row {
+    grid-template-columns: 1fr 48px 48px;
   }
 
   .filter-row {

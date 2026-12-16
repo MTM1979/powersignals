@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
 import { Activity, Filter, RefreshCw } from "lucide-react";
-import type { MarketConfig, Signal, Timeframe } from "../../data/types";
+import type { ConfidenceBand, MarketConfig, Signal, Timeframe } from "../../data/types";
 import type { SignalFeedResult } from "../../signals/useSignalFeed";
 import { useNow } from "../../hooks/useNow";
-import { formatUtcTime, modeLabel } from "../../utils/format";
+import { formatUtcTime, modeDescription, modeLabel } from "../../utils/format";
 import { cn } from "../../utils/cn";
 import { SectionHeader } from "../ui/SectionHeader";
+import { EngineStatusPanel } from "./EngineStatusPanel";
+import { MarketOverviewPanel } from "./MarketOverviewPanel";
 import { SignalCard } from "./SignalCard";
 import { SignalDialog } from "./SignalDialog";
 import {
@@ -32,6 +34,25 @@ function matchesStatus(signal: Signal, status: StatusFilter): boolean {
     );
   }
   return true;
+}
+
+const BAND_LABELS: Array<{ band: ConfidenceBand; label: string }> = [
+  { band: "very_strong", label: "Very strong" },
+  { band: "strong", label: "Strong" },
+  { band: "moderate", label: "Moderate" },
+];
+
+function confidenceCounts(signals: Signal[]): Record<ConfidenceBand, number> {
+  const counts: Record<ConfidenceBand, number> = {
+    very_strong: 0,
+    strong: 0,
+    moderate: 0,
+    no_trade: 0,
+  };
+  for (const signal of signals) {
+    if (signal.engine) counts[signal.engine.confidenceBand] += 1;
+  }
+  return counts;
 }
 
 export function SignalDashboard({ market, feed }: SignalDashboardProps) {
@@ -97,6 +118,10 @@ export function SignalDashboard({ market, feed }: SignalDashboardProps) {
       signal.status === "expired",
   ).length;
   const mode = feed.feed?.mode ?? null;
+  const engineMeta = feed.feed?.engine ?? null;
+  const marketOverview = feed.feed?.market ?? null;
+  const engineSignalCount = signals.filter((signal) => signal.engine).length;
+  const bands = confidenceCounts(signals);
 
   return (
     <section className="section signal-board-section" id="signal-board">
@@ -111,10 +136,13 @@ export function SignalDashboard({ market, feed }: SignalDashboardProps) {
           description={
             <>
               Search, filter and sort every plan for this desk. Each card states
-              the direction, entry, stop loss, four take-profit levels,
+              the direction, entry, stop loss, three or four take-profit levels,
               timeframe, UTC publication time, risk/reward, age and feed label.
-              Statuses are illustrative sample outcomes, not a live execution
-              record.
+              Engine signals also show their deterministic confidence score,
+              strategy, confirmation state and lifecycle. Statuses are{" "}
+              {engineSignalCount > 0
+                ? "tracked from closed candles, not a live execution record."
+                : "illustrative sample outcomes, not a live execution record."}
             </>
           }
           actions={
@@ -136,14 +164,16 @@ export function SignalDashboard({ market, feed }: SignalDashboardProps) {
             <span className={cn("mode-chip", `mode-chip--${mode}`)}>
               {modeLabel(mode)} feed
             </span>
-            <span>
-              {mode === "demo"
-                ? "Deterministic sample data. Not a live price, execution record or verified performance claim."
-                : mode === "delayed"
-                  ? "The feed operator declares this data delayed. Freshness is not independently verified."
-                  : "The feed operator declares this data live. Availability and accuracy are not independently verified."}
-            </span>
+            <span>{modeDescription(mode)}</span>
           </div>
+        )}
+
+        {engineMeta && (
+          <EngineStatusPanel
+            engine={engineMeta}
+            streamStatus={feed.streamStatus}
+            lastEventAt={feed.lastEventAt}
+          />
         )}
 
         {feed.feed && feed.feed.warnings.length > 0 && (
@@ -173,12 +203,12 @@ export function SignalDashboard({ market, feed }: SignalDashboardProps) {
           <div>
             <span>Targets reached</span>
             <strong>{feed.status === "ready" ? targetCount : "—"}</strong>
-            <small>Sample outcome</small>
+            <small>Closed-candle lifecycle</small>
           </div>
           <div>
             <span>Stopped / closed</span>
             <strong>{feed.status === "ready" ? closedCount : "—"}</strong>
-            <small>Sample outcome</small>
+            <small>Closed-candle lifecycle</small>
           </div>
           <div>
             <span>Feed loaded</span>
@@ -188,6 +218,32 @@ export function SignalDashboard({ market, feed }: SignalDashboardProps) {
             <small>UTC</small>
           </div>
         </div>
+
+        {feed.status === "ready" && engineSignalCount > 0 && (
+          <div className="confidence-mix" aria-label="Signal confidence distribution">
+            <span className="confidence-mix-label">
+              Setup score distribution
+            </span>
+            {BAND_LABELS.map(({ band, label }) => (
+              <span
+                key={band}
+                className={cn("confidence-mix-item", `confidence-mix-item--${band}`)}
+              >
+                {label}: <strong>{bands[band]}</strong>
+              </span>
+            ))}
+            {bands.no_trade > 0 && (
+              <span className="confidence-mix-item confidence-mix-item--none">
+                No trade: <strong>{bands.no_trade}</strong>
+              </span>
+            )}
+            <span className="confidence-mix-note">
+              Deterministic score, not a win probability
+            </span>
+          </div>
+        )}
+
+        {marketOverview && <MarketOverviewPanel market={marketOverview} />}
 
         {feed.status === "loading" && (
           <div

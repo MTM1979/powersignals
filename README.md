@@ -1,39 +1,47 @@
 # Powersignals
 
-Powersignals is an original seven-page signal desk and a privacy-first Chromium companion for Deriv and Exness. It is built with Vite, React, TypeScript and plain Manifest V3 extension code. No third-party artwork, logos, templates or page copy are bundled.
+Powersignals is an original seven-page market-intelligence app and a privacy-first Chromium companion for Deriv and Exness. Version 2.0.0 adds a local Python engine for verified market ingestion, causal technical analysis, six deterministic strategies, direction-aware scoring, signal lifecycle, backtesting and SSE/WebSocket distribution.
 
-> **Demo project.** Every signal, status and performance figure is illustrative sample data unless you configure and verify your own feed. This is not a live signal service, a brokerage, an execution system or financial advice.
-
-The web app and extension are deliberately separate:
-
-- The **web app** presents five market desks and two browser-bot pages with a consistent navigation shell. Each signal desk embeds an interactive dashboard with search, filters, sort, risk/reward, UTC age, status, direction and an explicit demo/delayed/live label.
-- The **extension** sits beside Deriv or Exness in Chromium browsers. It stores broker labels in a local encrypted vault, opens a read-only Deriv session when a personal access token and App ID are supplied, shows the bundled demo plans, and copies a complete plan. It never places an order.
-
----
+> **Informational tool, not a signal service or broker.** Signals are deterministic technical scenarios, not recommendations or execution records. Confidence is a setup score, not a win probability. Nothing here places an order. Provider behavior and profitability claims are limited to what was actually executed and verified.
 
 ## Requirements
 
-- Node.js **22.22.2+**, **24.15+** or **26+** and npm 10+ (the pinned version is in `.nvmrc`)
-- A Chromium browser (Chrome, Edge, Brave or Opera) for the extension
-- No broker account is required to run the app or the extension
+- Node.js **22.22.2+**, **24.15+** or **26+** and npm 10+ (pinned in `.nvmrc`)
+- Python **3.11+** for the engine
+- A Chromium browser for the extension
+- No broker account, paid data key or administrator rights are required for the default Deriv and simulated modes
 
 ## Quick start
 
-```bash
+```powershell
 npm ci
+
+cd backend
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+cd ..
+
+npm run engine
+```
+
+In a second terminal:
+
+```powershell
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173>. The root route redirects to the forex desk.
+Open <http://127.0.0.1:5173>. The engine listens on <http://127.0.0.1:8000>; its OpenAPI docs are at `/docs`.
+
+The app runs without the engine using the deterministic demo feed. To exercise the full engine path, keep both processes running and set `VITE_ENGINE_URL=http://127.0.0.1:8000` in `.env`.
 
 Production build:
 
-```bash
+```powershell
 npm run build
 npm run preview
 ```
 
-The built app is written to `dist/`. It uses client-side routing, so a static host must rewrite unknown paths to `index.html`. See [deployment](docs/deployment.md).
+The built app is written to `dist/` and needs a host rewrite for client-side routes. See [deployment](docs/deployment.md) and [Windows 10 setup](docs/WINDOWS_10_SETUP.md).
 
 ## The seven pages
 
@@ -47,87 +55,130 @@ The built app is written to `dist/`. It uses client-side routing, so a static ho
 | `/trading-bots/gold-silver` | Metals browser companion |
 | `/trading-bots/forex` | Forex browser companion |
 
-There are no additional product routes. `/` and unknown paths redirect to `/signals/forex`. Dashboard functionality is embedded in the five signal desks, not added as an eighth page.
+There are no additional product routes. `/` and unknown paths redirect to `/signals/forex`. The dashboard is embedded in the five signal desks, not added as an eighth page.
+
+## Engine
+
+The engine is a local FastAPI service in `backend/powersignals_engine/`.
+
+```text
+provider ticks/history
+        │
+        ▼
+normalize → validate → SQLite candles
+        │
+        ▼
+M1/M5/M15/M30/H1/H4/D1 analysis on closed candles
+        │
+        ▼
+six strategies → score → ATR risk → cost/session/conflict gates
+        │
+        ▼
+signal + lifecycle events → SQLite → SSE/WebSocket → app + extension
+```
+
+### Guarantees
+
+- Final signals use **closed candles**; intrabar is a separate declared state.
+- H4 bias, H1 trend, M15 setup, M5 refinement, M1 entry timing.
+- Confidence is direction-aware, capped by conflicts and explicitly **not a probability**.
+- Stops and targets respect tick size, precision, spread and minimum stop distance.
+- Incomplete candles never drive a final outcome.
+- Ambiguous same-candle stop/target touches resolve to the **stop**.
+- Terminal lifecycle states are immutable; transitions are timestamped.
+- One active signal per instrument; deterministic IDs prevent duplicates.
+- Volume is marked unavailable when the provider does not supply it.
+- News filtering is marked unavailable without a verified calendar.
+- No execution, order, transfer or account-mutation endpoint exists.
+
+### Providers
+
+| Provider | Mode | Status |
+| --- | --- | --- |
+| Deriv public WebSocket | `live` | Short real tick and closed M1 aggregation verified; long-run uptime unverified |
+| Simulated | `simulated` | Fully deterministic and covered by tests |
+| Twelve Data REST | `delayed` | Implemented; no real key available, so live behavior unverified |
+| Alpha Vantage | — | Evaluated, not implemented |
+| Polygon/Massive | — | Evaluated, not implemented; paid licence required |
+
+Deriv OTC index symbols are provider trackers, not exchange cash indices. See [DATA_PROVIDER_CONFIGURATION.md](docs/DATA_PROVIDER_CONFIGURATION.md) and [MARKET_DATA_ARCHITECTURE.md](docs/MARKET_DATA_ARCHITECTURE.md).
+
+### Strategies and scoring
+
+The six strategies are EMA trend following, momentum breakout, trend pullback, support/resistance reversal, gold/silver specialist and forex specialist. Each records its evidence, and any counter-trend override is visible in the signal detail.
+
+Confidence bands: **85–100 very strong**, **75–84 strong**, **65–74 moderate**, below 65 no trade. The default publish threshold is 65. Read [QUANTITATIVE_STRATEGIES.md](docs/QUANTITATIVE_STRATEGIES.md) and [SIGNAL_SCORING_MODEL.md](docs/SIGNAL_SCORING_MODEL.md).
+
+### Lifecycle
+
+`NEW → VALIDATING → ACTIVE → TARGET_1_HIT → TARGET_2_HIT → TARGET_3_HIT`, with `STOP_LOSS_HIT`, `EXPIRED` and `CANCELLED` terminal states. Resolution uses closed M1 candles. See [SIGNAL_LIFECYCLE.md](docs/SIGNAL_LIFECYCLE.md).
+
+### Backtesting
+
+`POST /api/v1/backtests` uses next-bar entries, configured spread/slippage, gap-aware fills, stop-first ambiguity, a chronological in-sample/out-of-sample split, a long-only baseline, observation counts and explicit non-profitability warnings. See [BACKTESTING_GUIDE.md](docs/BACKTESTING_GUIDE.md).
 
 ## Signals and dashboard
 
-Every surfaced signal has one canonical shape:
+Engine signals carry three targets (1R/2R/3R). Legacy demo signals keep four; the frontend accepts both rather than forcing a breaking migration.
 
-- Symbol and market desk
-- Direction: `BUY`, `SELL` or `WAIT`
-- Entry, explicit stop loss and four ordered take-profit levels for directional plans
-- No invented levels for a `WAIT` idea
-- Timeframe, UTC publication time and live age
-- Status: `active`, `tp1`–`tp4`, `sl`, `closed`, `cancelled` or `expired`
-- Risk/reward, source, note and a demo/delayed/live feed label
+The dashboard shows:
 
-The dashboard adds KPI counts, search, timeframe/direction/symbol/status filters, sorting, loading/error/empty states and a detail dialog. Invalid or duplicate feed entries are rejected with a reason rather than repaired silently.
+- market overview and engine status;
+- KPI counts with confidence-band distribution;
+- search, timeframe/direction/symbol/status filters and sorting;
+- signal cards with strategy, confidence, candle state, stale flag and mode;
+- a detail dialog with the score component table, evidence, overrides, lifecycle timeline and feed-mode explanation.
 
-Without configuration the app uses a deterministic **demo** feed. To use your own static JSON feed, copy `.env.example` and set `VITE_SIGNAL_FEED_URL` plus `VITE_SIGNAL_FEED_MODE`. A remote feed must be HTTPS and is limited to 1 MB. Vite inlines these values into the public bundle, so never put a secret in a `VITE_*` variable.
+Modes are explicit: `live`, `delayed`, `simulated`, `historical` and the local `demo`. A remote feed's declared mode is preserved; the feed-level setting is only a fallback.
 
-Full contract and rules: [`docs/signal-feed.md`](docs/signal-feed.md).
+The remote static feed, when configured, takes precedence over the engine; the engine takes precedence over the demo feed. Full contract: [signal-feed.md](docs/signal-feed.md).
 
 ## Browser companion
 
 ### Load the extension
 
-1. Run `npm run dev` so the app is available at `http://127.0.0.1:5173`, or change `APP_URL` in [`extension/lib/config.js`](extension/lib/config.js) to your deployed origin.
-2. Open `chrome://extensions` (or the equivalent page in Edge, Brave or Opera).
+1. Run `npm run dev` (or change `APP_URL` in [`extension/lib/config.js`](extension/lib/config.js)).
+2. Open `chrome://extensions`.
 3. Enable **Developer mode**.
-4. Choose **Load unpacked** and select the [`extension/`](extension) folder.
-5. Pin Powersignals to the toolbar.
+4. Choose **Load unpacked** and select [`extension/`](extension).
+5. Pin Powersignals.
 
-There is no extension build step. The folder is the loadable extension. Reload it from the extensions page after changing extension files.
+There is no build step. To produce an archive:
 
-To produce a distributable archive:
-
-```bash
+```powershell
 npm run extension:package
 ```
 
-The zip is written to `dist-extension/`. It is a source archive for manual installation or review, not a Chrome Web Store listing.
+The zip is written to `dist-extension/` for manual installation or review.
+
+### Engine bridge
+
+The extension reads the engine snapshot at `http://127.0.0.1:8000` and merges WebSocket signal events. It reconnects with bounded exponential backoff, refetches on gaps, deduplicates by ID and falls back to the bundled demo snapshot when the engine is not running. It requests localhost HTTP/WS access only for the engine.
 
 ### Connect a broker
 
-| Broker | What happens | Stored in the vault | Verification |
-| --- | --- | --- | --- |
-| **Deriv** | A pasted personal access token and App ID are used against the documented REST account endpoint. The worker selects an active account, requests a single-use OTP, opens the OTP WebSocket directly and subscribes to balance. The token, App ID and OTP URL stay in the background worker's memory only. The account label is sealed in the vault. Unexpected disconnects retry a bounded number of times with a fresh account lookup and OTP. | Account label, currency, account type and verification timestamp | API-verified when the account list and OTP session succeed |
-| **Exness** | An account number and optional server label are validated locally. No network request is made. | Account number and server label | **Unverified local reference only** |
+| Broker | Behavior | Verification |
+| --- | --- | --- |
+| **Deriv** | PAT + App ID → account list → OTP WebSocket → balance subscription. Credentials stay in worker memory; the account label is sealed in the local vault. | API-verified only when the account list and OTP session succeed |
+| **Exness** | Local account label, no network request | **Unverified reference only** |
 
-The popup and overlay label the two paths differently. Exness is never presented as API-connected.
-
-### What the extension cannot do
-
-- Place, modify, close, copy or size an order
-- Transfer funds, request withdrawals or request a broker password
-- Read positions, statements, trade history or account settings
-- Automatically trade or run a strategy without a manual confirmation
-- Verify an Exness account or authenticate with Exness
-- Prove that a token belongs to the person using the extension
-- Provide a production guarantee for any broker API
-
-The extension has no order-entry code. It uses the documented account-list and balance requests; it never assumes trading permission from a successful link.
+The extension never places, modifies, closes or sizes an order, and never transfers funds. See [broker-integrations.md](docs/broker-integrations.md).
 
 ## Security model
 
-- **Local-only storage.** The vault record is written to `chrome.storage.local`. The extension never calls `chrome.storage.sync`.
-- **Encryption at rest.** PBKDF2-SHA-256 with 310,000 iterations derives an AES-256 key; AES-256-GCM encrypts the vault payload with a fresh 96-bit IV on every save.
-- **No stored secrets.** The passphrase, derived key, Deriv PAT, App ID and OTP WebSocket URL are never written to storage. The key exists only in the background service worker's memory and is dropped on lock, worker suspension or browser exit. The PAT is dropped on disconnect, lock, worker restart or a failed authentication.
-- **Read-only session behavior.** The extension reads the Deriv account list and subscribes to `balance`. It has no order, position, transfer or withdrawal request. The token itself may still carry the provider's trade scope.
-- **Separate session boundary.** The popup asks the background worker for state; it never reads the encrypted record directly. Vault and broker messages are accepted only from extension pages, not from broker-page content scripts or foreign senders.
-- **Restricted storage access.** Where supported, `chrome.storage.local.setAccessLevel` limits the vault to trusted extension contexts so content scripts cannot read it.
-- **No remote code.** Manifest V3, a self-only extension-page CSP, no `eval`/`new Function`, no remote script imports and no runtime dependencies.
-- **Explicit reset.** Forgetting the passphrase makes the encrypted entries unrecoverable. Reset deletes the local vault and requires relinking.
+- Local-only storage in `chrome.storage.local`; no synced credentials.
+- PBKDF2-SHA-256 (310,000 iterations) derives an AES-256 key; AES-256-GCM encrypts the vault payload with a fresh IV per save.
+- The passphrase, derived key, PAT, App ID and OTP URL are never written to storage; the PAT is dropped on disconnect, lock, worker restart or failed authentication.
+- The popup asks the worker for state; content scripts cannot read the vault.
+- Manifest V3, self-only CSP, no remote code and least-privilege host permissions.
+- The engine binds to localhost, has no user authentication and must not be exposed directly.
+- Provider keys live in the engine process environment, never in `VITE_*` variables.
 
-These measures protect data at rest in the extension profile. They do not protect against a compromised browser, malware, a malicious profile-level actor or a user who leaves the vault unlocked. Browser-local encryption cannot defeat a compromised profile.
-
-See [`SECURITY.md`](SECURITY.md) and [`docs/extension.md`](docs/extension.md).
+See [SECURITY.md](SECURITY.md) and [SECURITY_AND_DATA_LICENSING.md](docs/SECURITY_AND_DATA_LICENSING.md).
 
 ## Broker API caveats
 
 ### Deriv
-
-The extension uses the documented PAT flow:
 
 ```text
 GET  https://api.derivws.com/trading/v1/options/accounts
@@ -135,100 +186,102 @@ POST https://api.derivws.com/trading/v1/options/accounts/{accountId}/otp
 WS   wss://api.derivws.com/trading/v1/options/ws/{demo|real}?otp=...
 ```
 
-PAT authentication requires the App ID from a registered Deriv application. There is no default or demo App ID in this project. The accounts, OTP and balance endpoints declare the `trade` scope, so the token must carry it; the extension still never sends an order, position, transfer or withdrawal request. A token that carries trading authority is sensitive: use a dedicated token, start with a demo account and revoke it when finished. Never paste a Deriv password.
+PAT authentication requires an App ID from a registered Deriv application; there is no default App ID in this repository. The endpoints declare the `trade` scope, so the token must carry it even though the extension sends no order. Use a dedicated token, start with a demo account and revoke it when finished. Never paste a Deriv password.
 
-The manifest requests `https://api.derivws.com/*` for the REST calls. Chrome match patterns do not describe `wss://`, so the OTP WebSocket has no separate host permission; Chrome's WebSocket sample declares none either. Production availability, App ID approval, rate limits, OTP behavior and WebSocket connectivity are **not verified**. Deriv can change or reject any endpoint at any time.
+Production availability, App ID approval, rate limits, OTP behavior and long-run WebSocket connectivity are not verified. Deriv can change or reject any endpoint.
 
 ### Exness
 
-No verified public retail API is assumed for this use case. The Exness flow is a local account label, not an integration. The extension cannot confirm that the account exists, belongs to the user or is connected to Exness. All Exness surfaces are marked **unverified**.
-
-Full details: [`docs/broker-integrations.md`](docs/broker-integrations.md).
+No verified public retail API is assumed. The Exness flow is a local label, not an integration. All Exness surfaces are marked **unverified**.
 
 ## Documentation
 
-- [Signal feed and dashboard contract](docs/signal-feed.md)
-- [Browser companion architecture](docs/extension.md)
-- [Deriv and Exness integration limits](docs/broker-integrations.md)
-- [Security policy and known limitations](SECURITY.md)
+- [Documentation index](docs/README.md)
+- [Market data architecture](docs/MARKET_DATA_ARCHITECTURE.md)
+- [Data provider configuration](docs/DATA_PROVIDER_CONFIGURATION.md)
+- [Technical indicators](docs/TECHNICAL_INDICATORS.md)
+- [Quantitative strategies](docs/QUANTITATIVE_STRATEGIES.md)
+- [Signal scoring model](docs/SIGNAL_SCORING_MODEL.md)
+- [Signal lifecycle](docs/SIGNAL_LIFECYCLE.md)
+- [Backtesting guide](docs/BACKTESTING_GUIDE.md)
+- [Streaming API](docs/WEBSOCKET_API.md)
+- [HTTP API reference](docs/api-reference.md)
+- [Windows 10 setup](docs/WINDOWS_10_SETUP.md)
+- [Operations](docs/operations.md)
+- [Known limitations](docs/limitations.md)
+- [Testing and validation](docs/TESTING_AND_VALIDATION.md)
+- [Security and data licensing](docs/SECURITY_AND_DATA_LICENSING.md)
+- [Signal feed and dashboard](docs/signal-feed.md)
+- [Browser companion](docs/extension.md)
 - [Deployment](docs/deployment.md)
-- [Windows 10 setup](docs/windows-10-setup.md)
-- [HTTPS and security headers](docs/https-security-headers.md)
-- [Production verification checklist](docs/production-checklist.md)
+- [Production checklist](docs/production-checklist.md)
 - [Contributing](CONTRIBUTING.md)
 
 ## Scripts
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start the Vite dev server at `127.0.0.1:5173` |
-| `npm run build` | Type-safe production build into `dist/` |
-| `npm run preview` | Preview the production build at `127.0.0.1:4173` |
-| `npm test` | Run app and extension tests |
-| `npm run test:watch` | Run tests in watch mode |
-| `npm run typecheck` | Type-check the app and build configuration |
+| `npm run dev` | Vite dev server at `127.0.0.1:5173` |
+| `npm run engine` | Start the Python engine through its venv |
+| `npm run build` | Production build into `dist/` |
+| `npm run preview` | Preview the build at `127.0.0.1:4173` |
+| `npm test` | App and extension tests |
+| `npm run test:watch` | Watch mode |
+| `npm run typecheck` | Type-check the app and build config |
 | `npm run check` | Typecheck, test and build |
-| `npm run extension:icons` | Regenerate the extension PNG icons |
+| `npm run extension:icons` | Regenerate extension icons |
 | `npm run extension:package` | Validate the manifest and create `dist-extension/*.zip` |
+
+Backend:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest -q
+```
 
 ## Tests
 
-```bash
-npm test
-```
+The frontend suite covers rendering and navigation for all seven routes, the integrated dashboard, the canonical schema (including engine metadata and three-or-four targets), env precedence, declared-mode preservation, engine snapshot/status/overview loading, SSE merge/gap handling, the extension engine bridge, vault encryption, broker sessions, the content-script overlay and manifest least privilege.
 
-The suite covers:
+The backend suite covers aggregation, indicators and causality, price patterns, analysis, scoring bands and conflicts, the six strategies, risk geometry and cost rejection, lifecycle transitions and ambiguity, storage, providers, the engine orchestration, API contracts, SSE/WebSocket readiness and backtest assumptions.
 
-- Rendering and navigation for all seven routes
-- The integrated dashboard: loading, error, empty, search, filters, sort, WAIT cards and the detail dialog
-- The canonical signal schema: malformed values, invalid geometry, duplicate ids/content, batch limits and future timestamps
-- Demo generation, remote feed success/failure, local cache revalidation and feed labels
-- Vault encryption, wrong-passphrase rejection, tamper detection and resealing
-- The background message flow, locked-state enforcement, sender restrictions and auto-lock
-- Deriv PAT + App ID headers, account selection, OTP URL validation, provider errors, timeouts, malformed input, balance errors, disconnect, bounded reconnection with a fresh OTP and retry-limit handling
-- Exness local-reference validation and unverified labelling
-- Demo signal shape, filtering and plan formatting
-- Popup vault gating, broker-session rendering and account-state rendering
-- The content-script shadow-DOM overlay
-- Manifest references, minimal permissions, CSP and a guard against synced storage or string-evaluated code
-
-Real Deriv network behavior is not exercised by the test suite. Provider availability, real App ID acceptance, PAT scope behavior, OTP WebSocket connectivity and production API terms remain unverified.
+Executed results and their scope are recorded in [TESTING_AND_VALIDATION.md](docs/TESTING_AND_VALIDATION.md). Real Deriv behavior is not exercised by the automated suite; the short live tick/M1 check was a separate manual verification.
 
 ## Project structure
 
 ```text
+backend/
+  powersignals_engine/   FastAPI engine and domain modules
+  tests/                 Pytest suite
 src/
-  components/        Shared app and signal UI
-  config/            Build-time environment parsing
-  data/              Desk copy and deterministic demo specs
-  pages/             The seven product pages
-  signals/           Schema, generation, storage, feed and hook layers
-  styles/            Design system and responsive rules
-extension/           Loadable Manifest V3 extension
-  lib/               Vault, storage, broker session and demo-feed modules
-  popup.html/js/css  Toolbar popup
-  content.js         Shadow-DOM overlay on broker pages
-  background.js      Message router, vault session, Deriv session and auto-lock
-scripts/             Icon generation, packaging and extension validation
-tests/extension/     Node/jsdom tests for extension internals
-docs/                Feed, broker, deployment, security and setup documentation
+  components/            Shared app and signal UI
+  config/                Build-time environment parsing
+  data/                  Desk copy and deterministic demo specs
+  pages/                 The seven product pages
+  signals/               Schema, engine client, feed, SSE hook, demo generator
+  styles/                Design system and responsive rules
+extension/               Loadable Manifest V3 extension
+  lib/                   Vault, storage, broker session, engine bridge
+scripts/                 Icon generation, packaging and engine launcher
+tests/extension/         Node/jsdom tests for extension internals
+docs/                    Architecture, providers, strategy, lifecycle, API, setup
 ```
 
 ## Data and visual assets
 
-- All bundled signal plans, performance series and status outcomes are generated sample data. The demo feed is deterministic for a given generation instant.
-- The optional remote feed is supplied by the operator. Its mode label is declared by that operator and is not independently verified by this app.
-- Charts, diagrams, logos and icons are original SVG/CSS work in this repository.
-- Broker names are used descriptively. No broker logo or brand asset is included.
-- The extension includes a small bundled demo snapshot, not a live feed.
+- Bundled demo signals and performance series are generated sample data.
+- The engine's live data comes from the selected provider and carries its declared mode.
+- Volume is not fabricated; news filtering is not simulated.
+- Charts, diagrams, logos and icons are original SVG/CSS work.
+- Broker names are descriptive; no broker logo or brand asset is bundled.
 
 ## Risk statement
 
-Trading foreign exchange, cryptocurrencies, indices and metals on margin carries a high level of risk. You can lose more than your initial deposit. Past performance is not indicative of future results. The sample figures in this project are not an audited track record, a projection or a promise.
+Trading foreign exchange, cryptocurrencies, indices and metals on margin carries a high level of risk. You can lose more than your initial deposit. Past performance is not indicative of future results. The figures in this project are not an audited track record, a projection or a promise.
 
-Nothing in this repository is financial, investment, tax or legal advice. Signals are informational technical scenarios. They do not account for your objectives, experience, finances or risk tolerance. Every order is your decision and your responsibility. Consult a qualified professional before making financial decisions.
+Nothing in this repository is financial, investment, tax or legal advice. Signals are informational technical scenarios. Every order is your decision and your responsibility. Consult a qualified professional before making financial decisions.
 
-Powersignals is not affiliated with SignalBots, Deriv or Exness. Broker names and API endpoints are referenced only to describe the optional linking flows.
+Powersignals is not affiliated with SignalBots, Deriv or Exness.
 
 ## License
 

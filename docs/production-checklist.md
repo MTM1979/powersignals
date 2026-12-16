@@ -10,7 +10,7 @@ This checklist separates what the repository can prove locally from what require
 | CI run / URL | `________________________________________` |
 | Build artifact | `________________________________________` |
 | Deployment URL | `________________________________________` |
-| Feed mode | `demo` / `delayed` / `live` |
+| Feed mode | `demo` / `delayed` / `live` / `simulated` / `historical` |
 | Verification date (UTC) | `________________________________________` |
 | Verifier | `________________________________________` |
 
@@ -21,6 +21,7 @@ This checklist separates what the repository can prove locally from what require
 - [ ] `npm run typecheck` passed.
 - [ ] `npm test` passed with the recorded test count.
 - [ ] `npm run build` passed.
+- [ ] Backend `pytest` passed with the recorded test count (if the engine ships).
 - [ ] `npm run extension:package` passed and produced the expected archive.
 - [ ] CI run passed for the same commit (record the run URL).
 - [ ] No `.env`, token, password, passphrase or real account number is present in the repository or archive.
@@ -40,6 +41,24 @@ Open each route directly over HTTPS (not only by clicking inside the app):
 - [ ] An unknown path redirects or falls back to the app shell without a host 404
 - [ ] Exactly seven product routes exist; no extra standalone dashboard route
 
+## 2a. Engine
+
+- [ ] `GET /health` returns `ok: true` and the expected provider/feed mode.
+- [ ] `GET /api/v1/engine` reports `liveExecution: false`, `confidenceIsProbability: false`, `volumeFabricated: false`, `newsFilterAvailable: false`.
+- [ ] Every registry instrument maps to a provider symbol; no unverified substitution occurs.
+- [ ] A closed-candle signal carries `candleState` and its declared mode.
+- [ ] An incomplete candle never produces a final signal.
+- [ ] A stale provider is labelled stale and the UI shows it.
+- [ ] Lifecycle transitions are timestamped; a terminal signal cannot transition again.
+- [ ] An ambiguous same-candle stop/target touch resolves to the stop.
+- [ ] Confidence below the configured minimum is not published.
+- [ ] Volume is shown unavailable for a provider without genuine volume.
+- [ ] SSE and WebSocket clients receive `stream.ready`, events and heartbeats.
+- [ ] A forced reconnect gap triggers a snapshot refetch.
+- [ ] The stream client limit is enforced.
+- [ ] A backtest reports in-sample, out-of-sample, baseline, observation counts and `profitableClaim: false`.
+- [ ] No endpoint accepts a broker credential or places an order.
+
 ## 3. Dashboard
 
 For each of the five signal desks:
@@ -50,10 +69,13 @@ For each of the five signal desks:
 - [ ] Search matches symbol, plan id, note and session.
 - [ ] Timeframe, direction, symbol, status and sort controls work.
 - [ ] Reset filters restores the full desk.
-- [ ] Every card shows symbol, direction, entry, stop loss, four take profits, timeframe, UTC publication time, status, risk/reward, age and feed label.
+- [ ] Every card shows symbol, direction, entry, stop loss, three engine targets or four legacy targets, timeframe, UTC publication time, status, risk/reward, age and feed label.
 - [ ] A WAIT idea shows no invented entry, stop or target.
 - [ ] The detail dialog opens, labels the feed mode and closes.
-- [ ] The demo/delayed/live banner matches the configured feed.
+- [ ] Engine cards show strategy, confidence/band, candle state and stale state when present.
+- [ ] The score component table, evidence, overrides and lifecycle timeline render for an engine signal.
+- [ ] The confidence band matches the documented 65/75/85 thresholds.
+- [ ] The demo/delayed/live/simulated/historical banner matches the configured feed.
 - [ ] No status or performance figure is described as verified unless evidence exists.
 
 ## 4. Feed integrity
@@ -88,12 +110,13 @@ Run `curl -I` or DevTools → Network:
 
 - [ ] Manifest V3 is present.
 - [ ] Permissions are only `storage` and `alarms`.
-- [ ] Host permissions are limited to Deriv, Exness and `https://api.derivws.com/*`.
+- [ ] Host permissions are limited to Deriv, Exness, `https://api.derivws.com/*` and the configured local engine HTTP/WS origins; no other insecure host is allowed.
 - [ ] Extension-page CSP is `script-src 'self'; object-src 'self'`.
 - [ ] No `eval`, `new Function`, remote script or runtime dependency is present.
 - [ ] No `chrome.storage.sync` call is present.
 - [ ] The package references only files that exist.
 - [ ] `APP_URL` points at the verified deployment origin.
+- [ ] `ENGINE_URL` and `ENGINE_STREAM_URL` point at the intended engine, or the engine is intentionally left offline.
 - [ ] The archive hash is recorded: `________________________________`.
 
 ## 7. Extension manual flow
@@ -119,6 +142,10 @@ Run `curl -I` or DevTools → Network:
 - [ ] An unexpected close retries a bounded number of times with a fresh OTP and then shows an error.
 - [ ] A content script cannot read vault state or change a broker link.
 - [ ] The broker-page overlay renders, collapses and closes without blocking broker controls.
+- [ ] With the engine running, the popup shows engine plans with strategy/confidence and the engine feed label.
+- [ ] With the engine stopped, the popup falls back to the demo snapshot and labels it demo.
+- [ ] A malformed engine signal (wrong target count, bad mode, bad geometry) is dropped rather than displayed.
+- [ ] A stream gap triggers a snapshot refetch and no duplicate plans appear.
 
 ## 8. Broker verification limits
 
@@ -149,7 +176,11 @@ If any broker item was not tested, say so explicitly. A successful unit test wit
 ## 10. Honesty review
 
 - [ ] Demo data is labelled demo everywhere it appears.
-- [ ] A delayed or live label is attributed to the feed operator, not the app.
+- [ ] A delayed, live or simulated label is attributed to the engine/provider, not guessed by the app.
+- [ ] Confidence is never described as a win probability.
+- [ ] Backtest results are never described as guaranteed or future profitability.
+- [ ] Deriv OTC index trackers are not described as exchange cash indices.
+- [ ] Volume unavailability and news-filter unavailability are visible where relevant.
 - [ ] No fabricated performance, fill, balance or broker permission is shown.
 - [ ] The risk statement and "not financial advice" text are present.
 - [ ] Exness is never described as connected or verified.

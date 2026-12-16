@@ -11,3 +11,10 @@ coverage/
 Thumbs.db
 *.zip
 *.tsbuildinfo
+backend/.venv/
+backend/data/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

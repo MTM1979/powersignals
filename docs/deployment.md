@@ -1,8 +1,13 @@
 # Deployment
 
-Powersignals is a static Vite/React application. It has no backend, database, authentication service or server-side session. A deployment is an HTTPS static host plus the optional Chromium extension loaded separately.
+Powersignals has two deployable pieces with different trust models:
 
-> Deploying the app does not make its signals live, verified or profitable. Keep the demo/delayed/live labels and risk disclosures intact.
+1. **The web app** is a static Vite/React build. Deploy it to an HTTPS static host with a client-side routing rewrite.
+2. **The engine** is a local FastAPI process with SQLite. It is designed for localhost and has no authentication. Do not expose it directly to the internet; if you must reach it remotely, put it behind an authenticated TLS reverse proxy and restrict access.
+
+There is no shared database, multi-user session or hosted signal service. The optional Chromium extension is distributed separately.
+
+> Deploying the app does not make its signals live, verified or profitable. Keep the demo/delayed/live/simulated/historical labels and risk disclosures intact. A static deployment without the engine shows the demo feed unless a remote static feed is configured.
 
 ## Build
 
@@ -30,7 +35,19 @@ npm run preview
 
 ## Feed configuration
 
-The demo feed needs no configuration. For a remote feed, set these values at build time:
+The demo feed needs no configuration. To use the local engine, set:
+
+```dotenv
+VITE_ENGINE_URL=http://127.0.0.1:8000
+```
+
+The engine must be reachable from the browser that loads the app. A deployed HTTPS app cannot call `http://127.0.0.1:8000` from a visitor's machine unless that visitor runs the engine locally; browsers also treat mixed content differently. Choose one of these models deliberately:
+
+- **Local use:** app and engine both on the same machine.
+- **Static feed:** deploy the app and publish a signed/static JSON feed over HTTPS.
+- **Remote engine:** expose the engine only behind an authenticated HTTPS proxy, add its origin to `POWERSIGNALS_CORS_ORIGINS`, and set `VITE_ENGINE_URL` to that HTTPS origin. Never expose the raw localhost service.
+
+For a remote static feed instead of the engine:
 
 ```dotenv
 VITE_SIGNAL_FEED_URL=https://signals.example.com/feed.json
@@ -44,7 +61,9 @@ VITE_SIGNAL_FEED_MODE=delayed
 - The feed operator is responsible for CORS if the feed is on another origin.
 - See [the signal feed contract](signal-feed.md) for the payload shape.
 
-If the feed is on another origin, add it to `connect-src` in the CSP. Do not widen `script-src` to the feed origin.
+Precedence: a configured static feed wins over the engine, which wins over the demo feed. Each signal keeps its declared mode.
+
+If the feed or engine is on another origin, add it to `connect-src` in the CSP. Do not widen `script-src` to the feed origin.
 
 ## Host examples
 
@@ -142,9 +161,12 @@ The extension links to the app using `APP_URL` in [`extension/lib/config.js`](..
 
 ```js
 export const APP_URL = "https://signals.example.com";
+export const ENGINE_URL = "https://engine.example.com";
+export const ENGINE_STREAM_URL =
+  "wss://engine.example.com/api/v1/ws?channels=signals,engine";
 ```
 
-Reload the extension after changing it. The extension is distributed separately as an unpacked folder or source zip; deploying the web app does not publish the extension to a browser store.
+The engine URLs must point at a host the browser can reach and must use HTTPS/WSS if the app is HTTPS. Localhost engine URLs only work on the same machine. Reload the extension after changing them. The extension is distributed separately as an unpacked folder or source zip; deploying the web app does not publish the extension to a browser store.
 
 ## CI
 
@@ -161,10 +183,11 @@ Follow [the production verification checklist](production-checklist.md). At mini
 
 1. Open every one of the seven routes directly over HTTPS.
 2. Confirm the SPA fallback returns the app for an unknown path.
-3. Confirm the demo/delayed/live banner matches the configured feed.
+3. Confirm the demo/delayed/live/simulated banner matches the configured feed.
 4. Confirm an invalid feed shows an error rather than fabricated data.
 5. Confirm the security headers are present.
 6. Confirm the extension points at the deployed origin and still labels Exness unverified.
+7. If a remote engine is used, confirm HTTPS/WSS, CORS for the app origin, and that the engine is not reachable without the proxy's authentication. Add the engine origin to the extension's host permissions and CSP `connect-src`.
 
 ## Rollback
 

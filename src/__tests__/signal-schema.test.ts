@@ -46,6 +46,64 @@ function wait(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function engineMeta(overrides: Record<string, unknown> = {}) {
+  return {
+    strategy: "ema_trend",
+    strategyLabel: "EMA trend following",
+    confidence: 82,
+    confidenceBand: "strong",
+    confidenceLabel: "Strong",
+    lifecycleState: "ACTIVE",
+    candleState: "candle_confirmed",
+    candleStateLabel: "Closed-candle confirmed",
+    feedMode: "simulated",
+    feedLabel: "Simulated",
+    dataAt: "2026-01-01T11:55:00.000Z",
+    updatedAt: "2026-01-01T11:56:00.000Z",
+    stale: false,
+    atr: 0.0021,
+    spreadCost: 0.00001,
+    instrumentKey: "frxEURUSD",
+    evidence: ["H4 bias aligned", "H1 EMA stack bullish"],
+    overrides: [],
+    score: {
+      direction: "BUY",
+      confidence: 82,
+      band: "strong",
+      bandLabel: "Strong",
+      publishable: true,
+      components: [
+        {
+          key: "trend",
+          label: "EMA / ADX trend",
+          weight: 0.22,
+          score: 0.9,
+          weighted: 0.198,
+          group: "trend",
+          note: "Price above the EMA stack.",
+        },
+      ],
+      conflicts: [],
+      correlationPenalty: 0,
+      explanation: "Trend and momentum agree on the closed candle.",
+      disclaimer: "Deterministic setup score, not a win probability.",
+    },
+    events: [
+      {
+        signalId: "PS-TEST-1001",
+        from: "NEW",
+        to: "ACTIVE",
+        at: "2026-01-01T11:56:00.000Z",
+        price: 1.1,
+        reason: "Signal validated and active.",
+        candleTime: "2026-01-01T11:55:00.000Z",
+        sequence: 1,
+      },
+    ],
+    ...overrides,
+  };
+}
+
 describe("signal schema", () => {
   it("accepts a complete directional plan and drops unknown keys", () => {
     const result = parseSignal({ ...directional(), injected: "ignore me" }, { now: NOW });
@@ -128,6 +186,61 @@ describe("signal schema", () => {
       { now: NOW },
     );
     expect(sellStop.ok).toBe(false);
+  });
+
+  it("accepts three targets and validated engine metadata", () => {
+    const three = parseSignal(
+      directional({ takeProfits: [1.11, 1.12, 1.13] }),
+      { now: NOW },
+    );
+    expect(three.ok).toBe(true);
+
+    const engine = parseSignal(
+      directional({ mode: "simulated", engine: engineMeta() }),
+      { now: NOW },
+    );
+    expect(engine.ok).toBe(true);
+    if (!engine.ok) return;
+    expect(engine.signal.engine).toMatchObject({
+      strategy: "ema_trend",
+      confidence: 82,
+      confidenceBand: "strong",
+      lifecycleState: "ACTIVE",
+      candleState: "candle_confirmed",
+      feedMode: "simulated",
+      stale: false,
+    });
+    expect(engine.signal.engine?.score?.components).toHaveLength(1);
+    expect(engine.signal.engine?.events?.[0]?.to).toBe("ACTIVE");
+
+    const fiveTargets = parseSignal(
+      directional({ takeProfits: [1.11, 1.12, 1.13, 1.14, 1.15] }),
+      { now: NOW },
+    );
+    expect(fiveTargets.ok).toBe(false);
+  });
+
+  it("rejects malformed engine metadata instead of trusting it", () => {
+    const cases: Array<Record<string, unknown>> = [
+      { confidence: 101 },
+      { confidenceBand: "certain" },
+      { candleState: "maybe" },
+      { lifecycleState: "DONE" },
+      { feedMode: "realtime" },
+      { stale: "no" },
+      { strategy: "" },
+      { score: { ...engineMeta().score, confidence: -1 } },
+      { events: [{ to: "ACTIVE" }] },
+      { atr: -1 },
+    ];
+
+    for (const override of cases) {
+      const result = parseSignal(
+        directional({ engine: engineMeta(override) }),
+        { now: NOW },
+      );
+      expect(result.ok, JSON.stringify(override)).toBe(false);
+    }
   });
 
   it("reports invalid entries and de-duplicates by id and content", () => {

@@ -9,5 +9,10 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.js"],
     restoreMocks: true,
     css: false,
+    // One worker keeps the suite stable on slow Windows filesystems. Vitest
+    // still isolates modules and the DOM per test file.
+    pool: "threads",
+    maxWorkers: 1,
+    fileParallelism: false,
   },
 });

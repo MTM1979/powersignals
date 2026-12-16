@@ -46,6 +46,20 @@ def test_ticks_aggregate_and_close_exactly_once() -> None:
     assert aggregator.add_tick(tick(BASE + timedelta(minutes=1, seconds=5), 1.1001)) == []
 
 
+def test_skipped_bucket_closes_prior_candle_without_fabricating_gaps() -> None:
+    aggregator = CandleAggregator("EUR/USD", Timeframe.M1, source="test")
+    aggregator.add_tick(tick(BASE + timedelta(seconds=10), 1.1000))
+
+    closed = aggregator.add_tick(tick(BASE + timedelta(minutes=3, seconds=5), 1.1010))
+
+    assert len(closed) == 1
+    assert closed[0].open_time == BASE
+    assert closed[0].close_time == BASE + timedelta(minutes=1)
+    assert aggregator.current is not None
+    assert aggregator.current.open_time == BASE + timedelta(minutes=3)
+    assert aggregator.current.open == 1.1010
+
+
 def test_duplicate_ticks_are_ignored_without_rewriting_ohlc() -> None:
     aggregator = CandleAggregator("EUR/USD", Timeframe.M1, source="test")
     first = tick(BASE + timedelta(seconds=1), 1.1000)

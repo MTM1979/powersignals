@@ -8,7 +8,7 @@ Last executed: 2026-12-16 on Windows 10, Node.js 26.13.1, Python 3.15.2 (local v
 
 | Check | Command | Observed result |
 | --- | --- | --- |
-| Backend suite | `cd backend` then `.\.venv\Scripts\python.exe -m pytest` | **75 passed**, 0 failed, 22.50s |
+| Backend suite | `cd backend` then `.\.venv\Scripts\python.exe -m pytest` | **76 passed**, 0 failed, 21.50s |
 | Type check | `npm run typecheck` | Passed; no TypeScript errors in the app or build config |
 | Frontend and extension suite | `npm test` | **106 passed across 12 files**, 0 failed, 42.31s |
 | Production build | `npm run build` | Succeeded; 2,262 modules transformed, 451.68 kB JS (135.10 kB gzip), 92.68 kB CSS (17.03 kB gzip) |
@@ -19,12 +19,12 @@ One non-failing warning appears in the backend run: Starlette reports that `http
 
 ## What the backend suite covers
 
-The 75 tests are grouped by module:
+The 76 tests are grouped by module:
 
 | Area | File | Examples |
 | --- | --- | --- |
 | Market clock | `test_market_clock.py` | Server sync corrects a skewed host clock, in-progress candle stays open, fresh tick is not stale, provider time request is recorded, reset restores host time |
-| Tick aggregation | `test_aggregation.py` | UTC-aligned buckets, exactly-once candle close, duplicate and out-of-order ticks, symbol mismatch, forced close only after the bucket ends |
+| Tick aggregation | `test_aggregation.py` | UTC-aligned buckets, exactly-once candle close, skipped bucket closes only the prior candle without fabricating gaps, duplicate and out-of-order ticks, symbol mismatch, forced close only after the bucket ends |
 | Indicators | `test_indicators.py` | Warm-up returns `None` rather than zero, causality, RSI/ATR boundaries, Donchian excluding the current bar, MACD identity, stochastic, Keltner, historical volatility, volume indicators unavailable without genuine volume, OBV direction |
 | Price action | `test_price_action.py` | Three white soldiers/black crows, morning/evening stars, bullish/bearish pin bars |
 | Sessions | `test_sessions.py` | London DST boundary, New York overlap boundary, weekend and crypto, news filter explicitly unavailable, next boundary in the future |

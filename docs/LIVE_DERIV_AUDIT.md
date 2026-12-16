@@ -185,6 +185,22 @@ Raw Deriv response for the 22:15 GBP/JPY comparison (echo fields trimmed):
 | Payload precision | Deriv 3-decimal JPY and 5-decimal forex quotes; ISO-8601 UTC timestamps | 3/5 decimals, ISO-8601 `Z` timestamps | Simulated floating-point prices |
 | Local/GitHub parity | Verified for 2.0.0 before this change; the clock fix is published to both with this documentation | External service | Not a git repository |
 
+### 5.1 Live edge-case audit
+
+| Edge case | Observed behavior or evidence | Status |
+| --- | --- | --- |
+| Host clock skew / delays | Host was +86,340s from Deriv; GitHub and Cloudflare HTTP `Date` headers agreed with Deriv. Fixed with a provider-synchronized clock, send/receive midpoint sampling and a 0.5s closure grace | Fixed and verified live |
+| Network latency | RTT midpoint reduces the systematic bias; the history request timeout bounds a stalled socket | Improved; degraded-network behavior not measured |
+| Market holidays / closed sessions | Session schedules and weekend handling exist; no live holiday window occurred during the audit | Unverified live |
+| Feed gaps | The tick aggregator closes the prior bucket on a skipped bucket and does not fabricate missing candles; periodic history refresh upserts provider OHLC | Covered by a regression test; not exercised with a real gap |
+| Volatility | Strategy logic, ATR risk geometry and scoring were unchanged; no defect was found in the sampled live data | No change made; no profitability claim |
+| Disconnects | Tick stream reconnects with jittered 1–30s exponential backoff, resubscribes and requests server time per connection | Improved; no real outage was induced |
+| Rate limits | Public gateway has no documented SLA; history requests are serialized and concurrency is bounded; no rate-limit error was observed | Unverified |
+| Invalid authentication | No credentials and no authenticated path in the Python engine | Not tested |
+| Insufficient balance | No execution adapter and no account access | Not tested |
+| Payload precision / timestamps | Deriv server epochs converted to timezone-aware UTC; ISO-8601 UTC timestamps; provider precision preserved; clock fields exposed in status | Verified on the live sample |
+| Local/GitHub parity | Fix commit `897129f` and this follow-up edge-case documentation are pushed to both; local `HEAD` equals `origin/main`; CI run `49667395455` succeeded on the fix commit | Verified; CI runs the frontend/typecheck/build/extension checks, backend tests ran locally |
+
 ## 6. Changes shipped in this audit
 
 | Change | Reason |

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -9,7 +10,7 @@ from powersignals_engine.config import load_settings
 from powersignals_engine.instruments import get_instrument
 from powersignals_engine.models import FeedMode, Timeframe
 from powersignals_engine.providers import ProviderError, create_provider
-from powersignals_engine.providers.deriv import parse_deriv_candles
+from powersignals_engine.providers.deriv import DerivProvider, parse_deriv_candles
 from powersignals_engine.providers.simulated import SimulatedProvider
 from powersignals_engine.providers.twelvedata import INTERVALS, TwelveDataProvider
 
@@ -50,6 +51,118 @@ def test_deriv_parser_ignores_malformed_rows() -> None:
         {"epoch": "bad", "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1},
     ]
     assert parse_deriv_candles(instrument, Timeframe.M1, rows, now=NOW) == []
+
+
+class _FakeDerivSocket:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.sent = []
+        self.closed = False
+
+    async def send(self, raw: str) -> None:
+        self.sent.append(json.loads(raw))
+
+    async def recv(self) -> str:
+        if not self.responses:
+            await asyncio.Event().wait()
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    async def close(self) -> None:
+        self.closed = True
+
+    def __aiter__(self):
+        return self._iterate()
+
+    async def _iterate(self):
+        while True:
+            yield await self.recv()
+
+
+def test_deriv_request_retries_after_timeout_without_deadlocking() -> None:
+    async def scenario():
+        provider = DerivProvider()
+        await provider.start()
+        sockets = []
+
+        async def fake_connect() -> None:
+            if len(sockets) == 0:
+                sockets.append(_FakeDerivSocket([asyncio.TimeoutError()]))
+            else:
+                request_id = len(sockets) + 1
+                sockets.append(
+                    _FakeDerivSocket(
+                        [json.dumps({"req_id": request_id, "time": 1798530688})]
+                    )
+                )
+            provider._history_socket = sockets[-1]
+
+        provider._connect_history = fake_connect
+        try:
+            # A retry used to recurse while still holding _history_lock and
+            # froze every later history request, and the refresh loop with it.
+            response = await asyncio.wait_for(provider._request({"time": 1}), 1.0)
+        finally:
+            await provider.stop()
+        return response, sockets
+
+    response, sockets = asyncio.run(scenario())
+    assert response["time"] == 1798530688
+    assert len(sockets) == 2
+    assert sockets[0].closed is True
+
+
+def test_deriv_tick_stream_reconnects_when_socket_goes_idle(monkeypatch) -> None:
+    instrument = get_instrument("ETH/USD")
+    idle = _FakeDerivSocket([])
+    live = _FakeDerivSocket(
+        [
+            json.dumps({"msg_type": "time", "time": 1798530688}),
+            json.dumps(
+                {
+                    "tick": {"epoch": 1798530689, "quote": 1560.5},
+                    "echo_req": {"ticks": "cryETHUSD"},
+                }
+            ),
+        ]
+    )
+    opened = []
+    sockets = [idle, live]
+
+    class FakeConnect:
+        async def __aenter__(self):
+            socket = sockets[min(len(opened), len(sockets) - 1)]
+            opened.append(socket)
+            return socket
+
+        async def __aexit__(self, *exc) -> bool:
+            return False
+
+    monkeypatch.setattr(
+        "websockets.asyncio.client.connect", lambda *args, **kwargs: FakeConnect()
+    )
+
+    async def scenario():
+        provider = DerivProvider()
+        # Short idle timeout so the test does not wait for the real 90s window.
+        provider.tick_idle_timeout = 0.05
+        await provider.start()
+        stream = provider.stream_ticks([instrument])
+        try:
+            tick = await asyncio.wait_for(anext(stream), timeout=2.0)
+        finally:
+            await stream.aclose()
+            await provider.stop()
+        return tick, provider
+
+    tick, provider = asyncio.run(scenario())
+    assert tick.symbol == "cryETHUSD"
+    assert tick.quote == 1560.5
+    assert len(opened) == 2
+    assert provider.status.reconnects >= 1
+    assert provider.status.stale is False
 
 
 def test_twelve_data_coverage_is_explicit_and_unmapped_is_not_substituted() -> None:

@@ -159,12 +159,14 @@ function chooseAccount(records) {
   const active = records.filter((record) => record.active);
   if (active.length === 0) return null;
 
-  // Prefer a demo account when the token can see both. This is a safety
-  // default for a read-only demonstration, not a claim about user intent.
-  const demo = active.filter(
-    (record) => record.account.accountType === "demo",
+  // Prefer a live (real) account when the token can see both, so the
+  // companion links the account the user is actually trading. Demo is only a
+  // fallback when no active live account is available. The session remains
+  // read-only in either case.
+  const live = active.filter(
+    (record) => record.account.accountType === "real",
   );
-  const pool = demo.length > 0 ? demo : active;
+  const pool = live.length > 0 ? live : active;
   pool.sort((left, right) =>
     left.account.accountId.localeCompare(right.account.accountId),
   );

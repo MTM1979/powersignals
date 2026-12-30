@@ -19,13 +19,19 @@ const EMPTY_STATE = {
   autoLockMinutes: 30,
 };
 
-function installChrome(state, signals = SIGNALS.slice(0, 2)) {
+function installChrome(state, signals = SIGNALS.slice(0, 2), overrides = {}) {
   let current = structuredClone(state);
   const messages = [];
+  const listeners = [];
 
   globalThis.chrome = {
     runtime: {
       lastError: undefined,
+      onMessage: {
+        addListener(listener) {
+          listeners.push(listener);
+        },
+      },
       sendMessage(message, callback) {
         messages.push(message);
 
@@ -41,6 +47,7 @@ function installChrome(state, signals = SIGNALS.slice(0, 2)) {
             marketLabels: MARKET_LABELS,
             appUrl: "http://127.0.0.1:5173",
             boardPath: "/signals/forex#signal-board",
+            ...overrides,
           });
           return;
         }
@@ -102,7 +109,7 @@ function installChrome(state, signals = SIGNALS.slice(0, 2)) {
     },
   };
 
-  return { messages, getState: () => current };
+  return { messages, listeners, getState: () => current };
 }
 
 async function flush() {
@@ -371,5 +378,207 @@ describe("popup", () => {
         (button) => button.textContent === "Retry connection",
       ),
     ).toBe(true);
+  });
+
+  it("labels a live engine feed with confidence scores and supports copy fallback", async () => {
+    const engineSignals = SIGNALS.slice(0, 2).map((signal) => ({
+      ...signal,
+      mode: "live",
+      engine: { confidence: 82, strategyLabel: "Trend pullback" },
+    }));
+    installChrome(EMPTY_STATE, engineSignals, {
+      source: "engine",
+      engine: { feedMode: "live", feedLabel: "Live" },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    const view = document.getElementById("view");
+    expect(view.textContent).toContain("Quantitative setups");
+    expect(view.textContent).toContain("2 engine plans");
+    expect(view.textContent).toContain("Live engine feed.");
+    expect(view.textContent).toContain("82/100 setup score");
+    expect(document.getElementById("feed-note").textContent).toContain(
+      "Live engine",
+    );
+
+    const chips = [...document.querySelectorAll(".market-chip")];
+    chips[1].click();
+    const fresh = [...document.querySelectorAll(".market-chip")];
+    expect(fresh[1].className).toContain("is-active");
+    expect(fresh[0].className).not.toContain("is-active");
+    expect(fresh[1].getAttribute("aria-pressed")).toBe("");
+
+    const writeText = vi.fn(async () => {
+      throw new Error("denied");
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    document.execCommand = vi.fn(() => true);
+    document.querySelector(".copy-btn").click();
+    await flush();
+    expect(document.getElementById("toast").textContent).toContain("Plan copied");
+    delete navigator.clipboard;
+    delete document.execCommand;
+  });
+
+  it("shows an engine-specific empty state and honest simulated fallback", async () => {
+    installChrome(EMPTY_STATE, [], {
+      source: "engine",
+      engine: { feedMode: "simulated", feedLabel: "Simulated" },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    const view = document.getElementById("view");
+    expect(view.textContent).toContain("No active engine setups");
+    expect(view.textContent).toContain("— engine plans");
+    expect(view.textContent).toContain("Simulated engine feed.");
+    expect(document.getElementById("feed-note").textContent).toContain(
+      "Simulated engine",
+    );
+  });
+
+  it("labels a real Deriv account and an unverified Exness local reference", async () => {
+    const { messages } = installChrome({
+      ...EMPTY_STATE,
+      hasVault: true,
+      unlocked: true,
+      accounts: {
+        deriv: {
+          broker: "deriv",
+          accountId: "CR-REAL-1",
+          currency: "USD",
+          accountType: "real",
+          server: null,
+          mode: "api-verified",
+          verified: true,
+          verifiedAt: "2026-01-01T00:00:00.000Z",
+        },
+        exness: {
+          broker: "exness",
+          accountId: "EX-123",
+          currency: "USD",
+          server: "Exness-MT5Real",
+          mode: "local-reference",
+          verified: false,
+          verifiedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+      deriv: {
+        broker: "deriv",
+        state: "connected",
+        authMode: "pat-otp",
+        account: {
+          broker: "deriv",
+          accountId: "CR-REAL-1",
+          currency: "USD",
+          accountType: "real",
+        },
+        balance: { amount: 1000, currency: "USD" },
+        balanceError: null,
+        readOnly: true,
+        tradingEnabled: false,
+        connectedAt: "2026-01-01T00:00:00.000Z",
+        lastMessageAt: "2026-01-01T00:00:00.000Z",
+        attempts: 0,
+        canRetry: false,
+        error: null,
+      },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    document.querySelector('[data-tab="accounts"]').click();
+    const view = document.getElementById("view");
+    expect(view.textContent).toContain("Account CR-REAL-1 · Live (real) account");
+    expect(view.textContent).toContain("API verified");
+    expect(view.textContent).toContain("Unverified");
+    expect(view.textContent).toContain("Local reference · no Exness API");
+    expect(view.textContent).toContain("Server Exness-MT5Real");
+
+    globalThis.confirm = vi.fn(() => false);
+    view.querySelectorAll(".account-card")[1].querySelector("button").click();
+    await flush();
+    expect(messages.some((message) => message.type === "REMOVE_ACCOUNT")).toBe(false);
+
+    globalThis.confirm = vi.fn(() => true);
+    view.querySelectorAll(".account-card")[1].querySelector("button").click();
+    await flush();
+    expect(messages.find((message) => message.type === "REMOVE_ACCOUNT")).toEqual({
+      type: "REMOVE_ACCOUNT",
+      broker: "exness",
+    });
+    expect(document.getElementById("toast").textContent).toContain(
+      "Exness link removed.",
+    );
+    delete globalThis.confirm;
+  });
+
+  it("submits the Exness local reference form and clears it", async () => {
+    const { messages } = installChrome({
+      ...EMPTY_STATE,
+      hasVault: true,
+      unlocked: true,
+      accounts: { deriv: null, exness: null },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+
+    document.querySelector('[data-tab="accounts"]').click();
+    const exnessForm = document.querySelectorAll("details.form-card")[1];
+    const inputs = exnessForm.querySelectorAll("input");
+    inputs[0].value = "12345678";
+    inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
+    inputs[1].value = "Exness-MT5Real";
+    inputs[1].dispatchEvent(new Event("input", { bubbles: true }));
+    exnessForm
+      .querySelector("form")
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(messages.find((message) => message.type === "LINK_EXNESS")).toEqual({
+      type: "LINK_EXNESS",
+      reference: "12345678",
+      server: "Exness-MT5Real",
+    });
+    const freshInputs = document
+      .querySelectorAll("details.form-card")[1]
+      .querySelectorAll("input");
+    expect(freshInputs[0].value).toBe("");
+    expect(freshInputs[1].value).toBe("");
+    expect(document.getElementById("toast").textContent).toContain(
+      "Exness reference saved locally as unverified",
+    );
+  });
+
+  it("refreshes signals when the engine announces an update", async () => {
+    const { messages, listeners } = installChrome(EMPTY_STATE, SIGNALS.slice(0, 2), {
+      source: "engine",
+      engine: { feedLabel: "Live" },
+    });
+
+    await import("../../extension/popup.js");
+    await flush();
+    expect(listeners).toHaveLength(1);
+
+    const before = messages.filter((message) => message.type === "GET_SIGNALS").length;
+    listeners[0](null);
+    listeners[0]({ type: "OTHER" });
+    listeners[0]({ type: "ENGINE_SIGNALS_UPDATED" });
+    await flush();
+
+    expect(messages.filter((message) => message.type === "GET_SIGNALS")).toHaveLength(
+      before + 1,
+    );
+    expect(document.getElementById("view").textContent).toContain(
+      "Quantitative setups",
+    );
   });
 });

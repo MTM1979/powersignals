@@ -293,7 +293,6 @@ class Engine:
         now: datetime | None = None,
         full: bool = False,
     ) -> Signal | None:
-        at = ensure_utc(now or utc_now())
         timeframes = ALL_TIMEFRAMES if full else (Timeframe.M1, Timeframe.M5, Timeframe.M15)
         for timeframe in timeframes:
             try:
@@ -302,6 +301,10 @@ class Engine:
                 self.last_provider_error = f"{instrument.key} {timeframe.value}: {exc}"
         if not self._has_required_series(instrument.key):
             self._load_series_from_repository(instrument)
+        # Timestamp the analysis when fetching finishes. Using the cycle start
+        # would backdate a signal published after a slow provider response and
+        # let a stale clock mark it as future-dated.
+        at = ensure_utc(now) if now is not None else utc_now()
         return await self.run_analysis(instrument, now=at, publish=True)
 
     # ------------------------------------------------------------------ analysis
@@ -676,7 +679,7 @@ class Engine:
                 int(candle.close_time.timestamp()) % Timeframe.M15.seconds == 0
                 for candle in closed
             ):
-                await self._refresh_and_analyze(instrument, now=utc_now())
+                await self._refresh_and_analyze(instrument)
         return closed
 
     # -------------------------------------------------------------------- loops
@@ -693,20 +696,32 @@ class Engine:
             await asyncio.sleep(interval)
 
     async def refresh_due(self, *, now: datetime | None = None) -> list[Signal]:
-        at = ensure_utc(now or utc_now())
+        def clock() -> datetime:
+            return ensure_utc(now) if now is not None else utc_now()
+
         active = self.repository.active_signals()
         active_keys = {signal.instrument_key for signal in active}
-        tick_healthy = self.provider.supports_ticks() and any(
-            (at - tick_at).total_seconds() <= max(120, self.settings.stale_seconds)
-            for tick_at in self._last_tick_at.values()
-        )
         published: list[Signal] = []
         for instrument in self.instruments:
+            current = clock()
             latest_m15 = self.repository.latest_candle(instrument.key, Timeframe.M15)
-            m15_due = latest_m15 is None or at >= latest_m15.close_time + timedelta(seconds=2)
+            # The latest closed M15 candle is only due for a refresh once the
+            # next bucket has closed. Comparing with close_time alone re-fetched
+            # every series on every cycle for 15 minutes after each close.
+            m15_due = latest_m15 is None or current >= (
+                latest_m15.close_time
+                + Timeframe.M15.delta
+                + timedelta(seconds=2)
+            )
+            market_open = is_market_open(instrument, current)
+            tick_healthy = self.provider.supports_ticks() and any(
+                (current - tick_at).total_seconds()
+                <= max(120, self.settings.stale_seconds)
+                for tick_at in self._last_tick_at.values()
+            )
             needs_m1 = instrument.key in active_keys and not tick_healthy
-            if m15_due:
-                signal = await self._refresh_and_analyze(instrument, now=at)
+            if (market_open or latest_m15 is None) and m15_due:
+                signal = await self._refresh_and_analyze(instrument, now=now)
                 if signal is not None:
                     published.append(signal)
             elif needs_m1:
@@ -714,17 +729,24 @@ class Engine:
                     await self._refresh_series(instrument, Timeframe.M1)
                 except Exception as exc:
                     self.last_provider_error = f"{instrument.key} 1m: {exc}"
-                await self.process_lifecycle(now=at, instrument_key=instrument.key)
+                await self.process_lifecycle(
+                    now=clock(), instrument_key=instrument.key
+                )
+            if not market_open:
+                continue
             # Refresh slower frames only when their next bucket is due.
             for timeframe in (Timeframe.H1, Timeframe.H4, Timeframe.D1):
                 latest = self.repository.latest_candle(instrument.key, timeframe)
-                if latest is None or at >= latest.close_time + timedelta(seconds=2):
+                due = latest is None or clock() >= (
+                    latest.close_time + timeframe.delta + timedelta(seconds=2)
+                )
+                if due:
                     try:
                         await self._refresh_series(instrument, timeframe)
                     except Exception as exc:
                         self.last_provider_error = f"{instrument.key} {timeframe.value}: {exc}"
-        await self.process_lifecycle(now=at)
-        self.last_analysis_at = at
+        await self.process_lifecycle(now=clock())
+        self.last_analysis_at = clock()
         await self._publish_status()
         return published
 

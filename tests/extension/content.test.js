@@ -99,4 +99,69 @@ describe("broker page overlay", () => {
     );
     expect(shadow.querySelector("#ps-board-link").hasAttribute("href")).toBe(false);
   });
+
+  it("labels a live engine feed as live instead of demo", async () => {
+    const live = SIGNALS.map((signal) => ({
+      ...signal,
+      mode: "live",
+      engine: { confidence: 82 },
+    }));
+    installChrome({
+      ok: true,
+      source: "engine",
+      signals: live.slice(0, 2),
+      appUrl: "http://127.0.0.1:5173",
+      boardPath: "/signals/forex#signal-board",
+      engine: { feedMode: "live", feedLabel: "Live", available: true },
+    });
+
+    await import("../../extension/content.js");
+
+    const shadow = document.getElementById(HOST_ID).shadowRoot;
+    expect(shadow.textContent).toMatch(/Live companion/);
+    expect(shadow.textContent).toMatch(/Local engine feed labelled live/);
+    expect(shadow.textContent).not.toMatch(/Sample plans/);
+    expect(shadow.textContent).not.toMatch(/Demo feed/);
+    expect(shadow.querySelectorAll(".ps-signal")).toHaveLength(2);
+    expect(shadow.textContent).toContain("82/100 setup score");
+  });
+
+  it("shows an engine-specific empty state and simulated labels honestly", async () => {
+    installChrome({
+      ok: true,
+      source: "engine",
+      signals: [],
+      appUrl: "http://127.0.0.1:5173",
+      boardPath: "/signals/forex#signal-board",
+      engine: { feedMode: "simulated", feedLabel: "Simulated" },
+    });
+
+    await import("../../extension/content.js");
+
+    const shadow = document.getElementById(HOST_ID).shadowRoot;
+    expect(shadow.textContent).toMatch(/Simulated companion/);
+    expect(shadow.querySelector(".ps-empty").textContent).toMatch(
+      /No engine setups are published/i,
+    );
+    expect(shadow.textContent).toMatch(/Labels are shown as declared/i);
+  });
+
+  it("handles an unavailable background response and label edge cases", async () => {
+    globalThis.chrome = {
+      runtime: {
+        lastError: { message: "worker gone" },
+        sendMessage(_message, callback) {
+          callback({ ok: false, error: "gone" });
+        },
+      },
+    };
+
+    await import("../../extension/content.js");
+
+    const shadow = document.getElementById(HOST_ID).shadowRoot;
+    expect(shadow.querySelector(".ps-empty").textContent).toMatch(
+      /Signals unavailable/i,
+    );
+    expect(shadow.querySelector("#ps-board-link").hasAttribute("href")).toBe(false);
+  });
 });

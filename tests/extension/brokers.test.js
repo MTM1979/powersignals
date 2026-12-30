@@ -204,13 +204,40 @@ describe("Deriv PAT and OTP session", () => {
     });
   });
 
-  it("selects a demo account deterministically when several are active", async () => {
+  it("selects an active live account ahead of demo accounts", async () => {
     const accounts = [
-      account({ account_id: "CR-B-REAL", account_type: "real" }),
+      account({ account_id: "CR-Z-REAL", account_type: "real" }),
       account({ account_id: "CR-INACTIVE", status: "inactive" }),
       account({ account_id: "CR-Z-DEMO", account_type: "demo" }),
       account({ account_id: "CR-A-DEMO", account_type: "demo" }),
+      account({ account_id: "CR-A-REAL", account_type: "real" }),
       account({ account_id: "CR-BAD", balance: "not-a-number" }),
+    ];
+    const rest = restStub({
+      accounts,
+      otpUrls: [OTP_URL.replace("/ws/demo", "/ws/real")],
+    });
+    const socket = socketStub({
+      balanceFor: () => ({ loginid: "CR-A-REAL", balance: 1000, currency: "USD" }),
+    });
+    const connection = connectionFor(rest, socket);
+
+    const result = await connection.connect(TOKEN, { appId: APP_ID });
+
+    expect(result.ok).toBe(true);
+    expect(result.account.accountId).toBe("CR-A-REAL");
+    expect(result.account.accountType).toBe("real");
+    expect(rest.calls[1].url).toContain("/CR-A-REAL/otp");
+    expect(socket.instances[0].url).toContain("/ws/real?otp=");
+
+    connection.disconnect();
+  });
+
+  it("falls back to a demo account deterministically when no live account exists", async () => {
+    const accounts = [
+      account({ account_id: "CR-INACTIVE", status: "inactive" }),
+      account({ account_id: "CR-Z-DEMO", account_type: "demo" }),
+      account({ account_id: "CR-A-DEMO", account_type: "demo" }),
     ];
     const rest = restStub({ accounts });
     const socket = socketStub({
@@ -222,6 +249,7 @@ describe("Deriv PAT and OTP session", () => {
 
     expect(result.ok).toBe(true);
     expect(result.account.accountId).toBe("CR-A-DEMO");
+    expect(result.account.accountType).toBe("demo");
     expect(rest.calls[1].url).toContain("/CR-A-DEMO/otp");
     expect(socket.instances[0].url).toContain("/ws/demo?otp=");
 

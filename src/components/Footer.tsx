@@ -37,6 +37,7 @@ export function Footer() {
               {bot.label}
             </Link>
           ))}
+          <Link to="/extensions">Extensions by market</Link>
           <Link to="/signals/forex#signal-board">Signal board</Link>
           <Link to="/trading-bots/forex#setup">Extension setup</Link>
         </div>

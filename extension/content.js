@@ -192,7 +192,7 @@
         * { transition-duration: 0.001ms !important; animation-duration: 0.001ms !important; }
       }
     </style>
-    <div class="ps-root" data-open="true" role="complementary" aria-label="Powersignals demo companion">
+    <div class="ps-root" data-open="true" role="complementary" aria-label="Powersignals signal companion">
       <div class="ps-bar">
         <svg class="ps-logo" viewBox="0 0 40 40" aria-hidden="true">
           <defs>
@@ -208,16 +208,16 @@
         </svg>
         <span class="ps-title">
           <strong>Powersignals</strong>
-          <small>Demo companion</small>
+          <small id="ps-mode">Signal companion</small>
         </span>
         <span class="ps-bar-spacer"></span>
         <button type="button" class="ps-icon" data-action="toggle" aria-label="Collapse signals">−</button>
         <button type="button" class="ps-icon" data-action="close" aria-label="Hide Powersignals">×</button>
       </div>
       <div class="ps-body">
-        <div class="ps-note"><strong>Demo.</strong> Sample plans, not live prices. No orders are placed.</div>
+        <div class="ps-note" id="ps-note"><strong>Loading.</strong> Checking the local signal feed. No orders are placed.</div>
         <div class="ps-list" id="ps-list">
-          <div class="ps-empty">Loading demo plans…</div>
+          <div class="ps-empty">Loading signals…</div>
         </div>
         <div class="ps-foot">
           <span>You confirm every order</span>
@@ -230,8 +230,38 @@
   const root = shadow.querySelector(".ps-root");
   const list = shadow.querySelector("#ps-list");
   const boardLink = shadow.querySelector("#ps-board-link");
+  const modeEl = shadow.querySelector("#ps-mode");
+  const noteEl = shadow.querySelector("#ps-note");
   const toggle = shadow.querySelector('[data-action="toggle"]');
   const close = shadow.querySelector('[data-action="close"]');
+
+  function setSource({ source, engine }) {
+    const isEngine = source === "engine";
+    const mode = engine?.feedMode;
+    const feedLabel = engine?.feedLabel || modeLabel(mode);
+    root.dataset.source = isEngine ? "engine" : "demo";
+
+    if (isEngine) {
+      modeEl.textContent = `${feedLabel} companion`;
+      noteEl.replaceChildren(
+        Object.assign(document.createElement("strong"), {
+          textContent: `${feedLabel}.`,
+        }),
+        document.createTextNode(
+          mode === "live"
+            ? " Local engine feed labelled live by its provider. No orders are placed."
+            : " Local engine feed. Labels are shown as declared by the engine. No orders are placed.",
+        ),
+      );
+      return;
+    }
+
+    modeEl.textContent = "Demo companion";
+    noteEl.replaceChildren(
+      Object.assign(document.createElement("strong"), { textContent: "Demo." }),
+      document.createTextNode(" Sample plans, not live prices. No orders are placed."),
+    );
+  }
 
   function setBoardLink(appUrl, boardPath) {
     if (typeof appUrl === "string" && typeof boardPath === "string") {
@@ -288,6 +318,8 @@
   function modeLabel(mode) {
     if (mode === "live") return "Live";
     if (mode === "delayed") return "Delayed";
+    if (mode === "simulated") return "Simulated";
+    if (mode === "historical") return "Historical";
     return "Demo";
   }
 
@@ -358,11 +390,18 @@
 
     const meta = document.createElement("div");
     meta.className = "ps-meta";
-    for (const text of [
+    const metaTexts = [
       `${modeLabel(signal.mode)} feed`,
       formatAge(signal.publishedAt),
       formatTime(signal.publishedAt),
-    ]) {
+    ];
+    if (signal.engine) {
+      metaTexts.push(
+        `${signal.engine.confidence}/100 setup score`,
+        signal.engine.strategyLabel,
+      );
+    }
+    for (const text of metaTexts.filter(Boolean)) {
       const item = document.createElement("span");
       item.textContent = text;
       meta.append(item);
@@ -380,12 +419,15 @@
     return wrapper;
   }
 
-  function renderSignals(signals) {
+  function renderSignals(signals, source) {
     list.replaceChildren();
     if (!signals.length) {
       const empty = document.createElement("div");
       empty.className = "ps-empty";
-      empty.textContent = "No demo plans available right now.";
+      empty.textContent =
+        source === "engine"
+          ? "No engine setups are published right now."
+          : "No demo plans available right now.";
       list.append(empty);
       return;
     }
@@ -406,8 +448,9 @@
         list.append(empty);
         return;
       }
+      setSource(response);
       setBoardLink(response.appUrl, response.boardPath);
-      renderSignals(response.signals ?? []);
+      renderSignals(response.signals ?? [], response.source);
     });
   } catch {
     setBoardLink(null, null);

@@ -33,6 +33,10 @@ from .base import ProviderError
 DERIV_PUBLIC_URL = "wss://api.derivws.com/trading/v1/options/ws/public"
 CLOCK_RESYNC_SECONDS = 60.0
 CANDLE_CLOSE_GRACE_SECONDS = 0.5
+# Subscribed instruments include 24/7 crypto, so a silent socket is dead even
+# when FX or OTC markets are closed. This bounds how long a half-open socket
+# left behind by sleep or a network change can block the tick stream.
+TICK_IDLE_TIMEOUT_SECONDS = 90.0
 
 
 class DerivProvider:
@@ -53,6 +57,7 @@ class DerivProvider:
         self._stopped = False
         self._request_id = 0
         self._stream_task: asyncio.Task[None] | None = None
+        self.tick_idle_timeout = TICK_IDLE_TIMEOUT_SECONDS
 
     async def start(self) -> None:
         self._stopped = False
@@ -121,47 +126,61 @@ class DerivProvider:
             response, sampled_at=(sent_at + received_at) / 2.0
         )
 
-    async def _request(self, payload: dict[str, Any], *, retry: bool = True) -> dict[str, Any]:
-        async with self._history_lock:
-            if self._stopped:
-                raise ProviderError("The provider is stopping.")
-            if self._history_socket is None:
-                await self._connect_history()
-            self._request_id += 1
-            request_id = self._request_id
-            message = {**payload, "req_id": request_id}
+    async def _close_history_socket(self) -> None:
+        socket = self._history_socket
+        self._history_socket = None
+        if socket is not None:
             try:
-                await self._history_socket.send(json.dumps(message))
-                deadline = asyncio.get_running_loop().time() + self.timeout
-                while True:
-                    remaining = deadline - asyncio.get_running_loop().time()
-                    if remaining <= 0:
-                        raise TimeoutError("Deriv response timed out.")
-                    raw = await asyncio.wait_for(self._history_socket.recv(), timeout=remaining)
-                    self.status.last_message_at = utc_now()
-                    try:
-                        response = json.loads(raw)
-                    except (TypeError, json.JSONDecodeError):
-                        continue
-                    if response.get("req_id") not in (None, request_id):
-                        continue
-                    if response.get("error"):
-                        raise ProviderError(
-                            str(response["error"].get("message") or "Deriv returned an error.")
-                        )
-                    if response.get("req_id") == request_id:
-                        return response
-            except Exception as exc:
-                self.status.last_error = str(exc)
-                if self._history_socket is not None:
-                    try:
-                        await self._history_socket.close()
-                    except Exception:
-                        pass
-                    self._history_socket = None
-                if retry and not self._stopped:
-                    return await self._request(payload, retry=False)
-                raise ProviderError(f"Deriv request failed: {exc}") from exc
+                await socket.close()
+            except Exception:
+                pass
+
+    async def _exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._history_socket is None:
+            await self._connect_history()
+        self._request_id += 1
+        request_id = self._request_id
+        message = {**payload, "req_id": request_id}
+        await self._history_socket.send(json.dumps(message))
+        deadline = asyncio.get_running_loop().time() + self.timeout
+        while True:
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise TimeoutError("Deriv response timed out.")
+            raw = await asyncio.wait_for(self._history_socket.recv(), timeout=remaining)
+            self.status.last_message_at = utc_now()
+            try:
+                response = json.loads(raw)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if response.get("req_id") not in (None, request_id):
+                continue
+            if response.get("error"):
+                raise ProviderError(
+                    str(response["error"].get("message") or "Deriv returned an error.")
+                )
+            if response.get("req_id") == request_id:
+                return response
+
+    async def _request(self, payload: dict[str, Any], *, retry: bool = True) -> dict[str, Any]:
+        # Each attempt takes the lock on its own. Retrying recursively inside
+        # the lock deadlocked on asyncio.Lock and froze every history fetch
+        # (and therefore the refresh loop) for the life of the process.
+        attempts = 2 if retry else 1
+        last_error: Exception | None = None
+        for attempt in range(attempts):
+            async with self._history_lock:
+                if self._stopped:
+                    raise ProviderError("The provider is stopping.")
+                try:
+                    return await self._exchange(payload)
+                except Exception as exc:
+                    last_error = exc
+                    self.status.last_error = str(exc)
+                    await self._close_history_socket()
+            if self._stopped or attempt + 1 >= attempts:
+                break
+        raise ProviderError(f"Deriv request failed: {last_error}") from last_error
 
     async def fetch_candles(
         self, instrument: Instrument, timeframe: Timeframe, count: int = 260
@@ -235,9 +254,18 @@ class DerivProvider:
                             )
                         )
                     self.status.last_error = None
-                    delay = 1.0
-                    async for raw in socket:
+                    while True:
+                        try:
+                            raw = await asyncio.wait_for(
+                                socket.recv(), timeout=self.tick_idle_timeout
+                            )
+                        except asyncio.TimeoutError as exc:
+                            raise ProviderError(
+                                "No Deriv stream message received for "
+                                f"{self.tick_idle_timeout:.0f}s; reconnecting."
+                            ) from exc
                         self.status.last_message_at = utc_now()
+                        delay = 1.0
                         try:
                             payload = json.loads(raw)
                         except (TypeError, json.JSONDecodeError):

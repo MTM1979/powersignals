@@ -20,6 +20,7 @@ const PAGES: Array<{ path: string; heading: RegExp }> = [
   { path: "/signals/gold-silver", heading: /gold and silver signals/i },
   { path: "/trading-bots/gold-silver", heading: /a metals bot that keeps/i },
   { path: "/trading-bots/forex", heading: /a forex bot for the sessions/i },
+  { path: "/extensions", heading: /live signals, by market and by broker/i },
 ];
 
 describe("Powersignals routes", () => {
@@ -64,6 +65,13 @@ describe("Powersignals routes", () => {
     const footer = screen.getByRole("contentinfo");
     expect(footer).toHaveTextContent(/not financial advice/i);
     expect(footer).toHaveTextContent(/not affiliated with SignalBots, Deriv or Exness/i);
+  });
+
+  it("exposes the Extensions tab in the shared header", () => {
+    renderAt("/signals/forex");
+    const banner = screen.getByRole("banner");
+    const link = within(banner).getByRole("link", { name: "Extensions" });
+    expect(link).toHaveAttribute("href", "/extensions");
   });
 });
 

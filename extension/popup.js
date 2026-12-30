@@ -611,7 +611,9 @@ function derivConnectionPanel() {
       ? h("p", {
           class: "connection-detail",
           text: `Account ${session.account.accountId}${
-            session.account.accountType ? ` · ${session.account.accountType}` : ""
+            session.account.accountType
+              ? ` · ${session.account.accountType === "real" ? "Live (real)" : "Demo"} account`
+              : ""
           }`,
         })
       : null,

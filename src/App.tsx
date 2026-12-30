@@ -4,6 +4,7 @@ import { MARKETS } from "./data/markets";
 import { Layout } from "./components/Layout";
 import { SignalPage } from "./pages/SignalPage";
 import { BotPage } from "./pages/BotPage";
+import { ExtensionsPage } from "./pages/ExtensionsPage";
 
 export function AppRoutes() {
   return (
@@ -30,6 +31,7 @@ export function AppRoutes() {
           path="/signals/gold-silver"
           element={<SignalPage market={MARKETS["gold-silver"]} />}
         />
+        <Route path="/extensions" element={<ExtensionsPage />} />
         <Route
           path="/trading-bots/gold-silver"
           element={<BotPage bot={BOTS["gold-silver"]} />}

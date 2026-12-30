@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from powersignals_engine import lifecycle
 from powersignals_engine.config import load_settings
 from powersignals_engine.engine import Engine
+from powersignals_engine.instruments import get_instrument
 from powersignals_engine.models import (
     Candle,
     LifecycleState,
@@ -233,3 +234,92 @@ def test_engine_ingests_provider_symbol_ticks(tmp_path) -> None:
             engine.repository.close()
 
     asyncio.run(scenario())
+
+
+def test_refresh_due_uses_completion_time_after_slow_refresh(tmp_path, monkeypatch) -> None:
+    async def scenario():
+        engine = Engine(settings_for(tmp_path, "BTC/USD"), provider=SimulatedProvider(seed=1979))
+        await engine.provider.start()
+        try:
+            clock = {"now": datetime(2026, 1, 1, 12, 0, tzinfo=UTC)}
+            completion = clock["now"] + timedelta(minutes=5)
+            monkeypatch.setattr("powersignals_engine.engine.utc_now", lambda: clock["now"])
+            lifecycle_calls = []
+
+            async def slow_refresh(instrument, *, now=None, full=False):
+                # A slow provider call can outlive the start of the cycle.
+                clock["now"] = completion
+                return None
+
+            async def fake_series(instrument, timeframe):
+                return []
+
+            async def fake_lifecycle(*, now=None, instrument_key=None):
+                lifecycle_calls.append(now)
+                return []
+
+            engine._refresh_and_analyze = slow_refresh
+            engine._refresh_series = fake_series
+            engine.process_lifecycle = fake_lifecycle
+            await engine.refresh_due()
+            return lifecycle_calls, engine.last_analysis_at, completion
+        finally:
+            await engine.provider.stop()
+            engine.repository.close()
+
+    lifecycle_calls, last_analysis, completion = asyncio.run(scenario())
+    # Reusing the cycle start time would be 5 minutes stale and could mark a
+    # freshly published signal as future-dated and cancel it.
+    assert lifecycle_calls == [completion]
+    assert last_analysis == completion
+
+
+def test_refresh_due_waits_for_next_closed_bucket(tmp_path, monkeypatch) -> None:
+    async def scenario():
+        engine = Engine(settings_for(tmp_path, "BTC/USD"), provider=SimulatedProvider(seed=1979))
+        await engine.provider.start()
+        try:
+            clock = {"now": datetime(2026, 1, 1, 12, 5, tzinfo=UTC)}
+            monkeypatch.setattr("powersignals_engine.engine.utc_now", lambda: clock["now"])
+            refreshed = []
+            series_calls = []
+
+            class Latest:
+                close_time = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+            monkeypatch.setattr(
+                engine.repository,
+                "latest_candle",
+                lambda symbol, timeframe, closed_only=True: Latest(),
+            )
+
+            async def fake_refresh(instrument, *, now=None, full=False):
+                refreshed.append(instrument.key)
+                return None
+
+            async def fake_series(instrument, timeframe):
+                series_calls.append(timeframe)
+                return []
+
+            async def fake_lifecycle(*, now=None, instrument_key=None):
+                return []
+
+            engine._refresh_and_analyze = fake_refresh
+            engine._refresh_series = fake_series
+            engine.process_lifecycle = fake_lifecycle
+
+            await engine.refresh_due()
+            assert refreshed == []
+            assert series_calls == []
+
+            # 12:15:02 is when the next M15 candle after the 12:00 close is due.
+            clock["now"] = datetime(2026, 1, 1, 12, 15, 3, tzinfo=UTC)
+            await engine.refresh_due()
+            return refreshed, series_calls
+        finally:
+            await engine.provider.stop()
+            engine.repository.close()
+
+    refreshed, series_calls = asyncio.run(scenario())
+    assert refreshed == ["BTC/USD"]
+    assert series_calls == []

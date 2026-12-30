@@ -168,6 +168,16 @@ export function Header() {
             </div>
           </div>
 
+          <Link
+            to="/extensions"
+            className={cn(
+              "nav-trigger",
+              location.pathname.startsWith("/extensions") && "is-current",
+            )}
+            aria-current={location.pathname.startsWith("/extensions") ? "page" : undefined}
+          >
+            Extensions
+          </Link>
         </div>
 
         <div className="header-actions">
@@ -227,6 +237,18 @@ export function Header() {
                 <small>Manual</small>
               </Link>
             ))}
+          </div>
+          <div className="mobile-group">
+            <span className="eyebrow">Extensions</span>
+            <Link
+              to="/extensions"
+              className="mobile-link"
+              tabIndex={mobileOpen ? 0 : -1}
+            >
+              <span className="nav-link-dot" style={{ background: "#facc15" }} />
+              <span>By Market — Deriv &amp; Exness</span>
+              <small>Live</small>
+            </Link>
           </div>
           <div className="mobile-note">
             <strong>Signals are informational.</strong>

@@ -1,5 +1,7 @@
 # Signal scoring model
 
+> **Research/backtest only for new signals.** The six strategy evaluators are retired from live signal publishing after the pre-registered edge study found no edge (see [EDGE_EVALUATION_RESULTS.md](EDGE_EVALUATION_RESULTS.md)). Live analysis no longer produces decisions or scores and publishes no new signals. This document describes the scoring used by the retired research/backtest path and by historical signals.
+
 The confidence score is a **deterministic weighted setup score from 0 to 100**. It is not a probability, not a win rate and not an expected return. The API and UI state this explicitly (`confidenceIsProbability: false`), and the score card labels every component.
 
 Implementation: `backend/powersignals_engine/scoring.py`. Contract: `Settings.min_confidence`, `SignalScore` in the frontend types.

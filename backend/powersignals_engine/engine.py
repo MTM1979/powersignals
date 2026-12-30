@@ -1,8 +1,10 @@
-"""Signal generation, persistence, lifecycle and distribution orchestration.
+"""Market analysis, signal lifecycle and distribution orchestration.
 
-The engine keeps analysis, publication, broker connectivity and execution
-separate. It never connects to a broker account and never places an order.
-Only closed candles can produce or resolve a signal.
+Live strategy signal publishing is retired: the engine still computes and
+publishes market analysis and resolves existing signals, but it does not call
+the research-only strategy evaluators to create new signals. It never connects
+to a broker account and never places an order. Only closed candles can resolve
+an existing signal.
 """
 
 from __future__ import annotations
@@ -38,12 +40,9 @@ from .models import (
 )
 from .notifications import NotificationService
 from .providers import MarketDataProvider, create_provider
-from .risk import build_risk_plan
-from .scoring import score_decision
 from .sessions import (
     current_sessions,
     is_market_open,
-    session_quality,
 )
 from .storage import Repository
 from .stream import EventBroker
@@ -332,103 +331,17 @@ class Engine:
                 self.latest_rejections[instrument.key] = "Multi-timeframe analysis unavailable."
                 return None
             self.analyses[instrument.key] = analysis
-            from .strategies import evaluate_strategies
-
-            decisions = evaluate_strategies(instrument, analysis)
-            self.latest_decisions[instrument.key] = decisions
-            if not decisions:
-                self.latest_rejections[instrument.key] = "No strategy produced a setup."
-                await self._publish_market(instrument)
-                return None
-
-            quality, quality_note = session_quality(instrument, at)
-            scored: list[tuple[StrategyDecision, ScoreResult]] = []
-            for decision in decisions:
-                result = score_decision(
-                    analysis,
-                    decision,
-                    quality,
-                    minimum_confidence=self.settings.min_confidence,
-                )
-                scored.append((decision, result))
-            scored.sort(key=lambda item: item[1].confidence, reverse=True)
-            best_decision, best_score = scored[0]
-            self.latest_scores[instrument.key] = best_score
+            # The six strategy evaluators are retired from live signal
+            # publishing after the pre-registered edge study found no edge.
+            # They remain research-only in strategies.py and backtest.py.
+            self.latest_decisions[instrument.key] = []
+            self.latest_scores.pop(instrument.key, None)
+            self.latest_rejections[instrument.key] = (
+                "All strategy evaluators are retired from live signal publishing; "
+                "analysis remains available but no new signals are generated."
+            )
             await self._publish_market(instrument)
-
-            if not publish:
-                return None
-            frame = analysis.series[Timeframe.M15]
-            age_seconds = max(0.0, (at - frame.last_close_time).total_seconds())
-            max_age = max(self.settings.stale_seconds, int(Timeframe.M15.seconds * 1.5))
-            if age_seconds > max_age:
-                self.latest_rejections[instrument.key] = (
-                    f"Latest closed M15 candle is {age_seconds:.0f}s old; stale data is rejected."
-                )
-                return None
-            if not is_market_open(instrument, at):
-                self.latest_rejections[instrument.key] = "Market session is closed."
-                return None
-            if frame.atr is None or frame.atr <= 0:
-                self.latest_rejections[instrument.key] = "ATR is unavailable; risk cannot be sized."
-                return None
-
-            publishable = [
-                (decision, result)
-                for decision, result in scored
-                if result.publishable and result.direction is decision.direction
-            ]
-            if not publishable:
-                reason = best_score.explanation
-                if not best_score.publishable:
-                    reason = (
-                        f"Best setup scored {best_score.confidence}/100 "
-                        f"({best_score.band.label}); no trade."
-                    )
-                self.latest_rejections[instrument.key] = reason
-                return None
-
-            chosen_decision, chosen_score = publishable[0]
-            if self.repository.has_active(instrument.key):
-                self.latest_rejections[instrument.key] = (
-                    "An active or partially resolved signal already exists for this instrument."
-                )
-                return None
-            active_in_market = self.repository.list_signals(
-                market=instrument.market, limit=100, active_only=True
-            )
-            if len(active_in_market) >= self.settings.max_signals_per_market:
-                self.latest_rejections[instrument.key] = (
-                    f"Market already has {len(active_in_market)} active signals "
-                    f"(configured maximum {self.settings.max_signals_per_market})."
-                )
-                return None
-
-            risk = build_risk_plan(
-                instrument,
-                chosen_decision.direction,
-                frame.last_close,
-                frame.atr,
-                stop_atr=self.settings.stop_atr,
-                min_stop_ticks=self.settings.min_stop_ticks,
-                spread_ticks=self.settings.spread_ticks,
-            )
-            if not risk.valid:
-                self.latest_rejections[instrument.key] = (
-                    "Risk geometry rejected: " + " ".join(risk.reasons)
-                )
-                return None
-
-            signal = self._build_signal(
-                instrument,
-                analysis,
-                chosen_decision,
-                chosen_score,
-                risk,
-                at=at,
-                session_note=quality_note,
-            )
-            return await self._save_new_signal(signal)
+            return None
 
     def _build_signal(
         self,
@@ -945,6 +858,7 @@ class Engine:
             "notificationsSkipped": self.notifications.skipped,
             "policy": {
                 "liveExecution": False,
+                "liveSignalPublishing": False,
                 "brokerConnection": False,
                 "confidenceIsProbability": False,
                 "volumeFabricated": False,

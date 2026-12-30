@@ -24,7 +24,7 @@ This document describes how market observations move from an authorized provider
 | Aggregation | `aggregation.py` | Tick → M1 candle, duplicate/out-of-order handling, closure |
 | Storage | `storage.py` | SQLite candles, signals, events, outcomes, notifications, backtests |
 | Analysis | `analysis.py` | Indicators, structure, patterns and multi-timeframe snapshot |
-| Strategies | `strategies.py` | Six deterministic setup generators |
+| Strategies | `strategies.py` | Six deterministic setup generators, research/backtest only (retired from live publishing) |
 | Scoring | `scoring.py` | Direction-aware confidence and bands |
 | Risk | `risk.py` | ATR stop and 1R/2R/3R targets with tick alignment |
 | Lifecycle | `lifecycle.py` | Closed-candle outcome resolution |

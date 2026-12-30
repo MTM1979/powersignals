@@ -36,6 +36,7 @@ Full engine status, including:
 - stream and storage stats;
 - policy flags:
   - `liveExecution: false`
+  - `liveSignalPublishing: false` (all six strategy evaluators retired from live publishing; analysis only)
   - `confidenceIsProbability: false`
   - `volumeFabricated: false`
   - `newsFilterAvailable: false`
@@ -89,6 +90,8 @@ Returns:
 - `instrument` metadata;
 - `analysis.timeframes` keyed by `1m`…`1d`, each with the indicator snapshot, trend/momentum/volatility scores, levels, patterns and `volumeAvailable`/volume note;
 - `analysis.bias`, `analysis.conflicts`, `analysis.mtfAlignment`;
+- `decisions: []` and `score: null` because strategy evaluators are retired from live publishing;
+- a `rejection` explaining that all strategy evaluators are retired from live signal publishing;
 - `newsFilter` with `available: false` and the reason.
 
 Unknown instruments return `404`.

@@ -90,6 +90,36 @@ def test_engine_bootstrap_and_projections(tmp_path) -> None:
     asyncio.run(scenario())
 
 
+def test_live_engine_does_not_publish_retired_strategy_signals(tmp_path, monkeypatch) -> None:
+    async def scenario() -> None:
+        from powersignals_engine import strategies
+
+        def fail_if_called(*args, **kwargs):
+            raise AssertionError("live engine must not call retired strategy evaluators")
+
+        monkeypatch.setattr(strategies, "evaluate_strategies", fail_if_called)
+        engine = Engine(settings_for(tmp_path), provider=SimulatedProvider(seed=1979))
+        await engine.provider.start()
+        try:
+            await engine.bootstrap()
+            payload = engine.analysis_payload("EUR/USD")
+            assert payload["analysis"] is not None
+            assert payload["decisions"] == []
+            assert payload["score"] is None
+            assert "retired" in (payload["rejection"] or "").lower()
+
+            instrument = get_instrument("EUR/USD")
+            assert await engine.run_analysis(instrument, publish=False) is None
+            assert engine.repository.stats()["signals"] == 0
+            assert engine.feed_payload()["signals"] == []
+            assert engine.status_payload()["policy"]["liveSignalPublishing"] is False
+        finally:
+            await engine.provider.stop()
+            engine.repository.close()
+
+    asyncio.run(scenario())
+
+
 def test_engine_resolves_lifecycle_from_closed_m1_once(tmp_path) -> None:
     async def scenario() -> None:
         engine = Engine(settings_for(tmp_path), provider=SimulatedProvider(seed=1979))

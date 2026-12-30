@@ -1,6 +1,8 @@
 # Quantitative strategies
 
-The engine ships six deterministic strategy evaluators in `backend/powersignals_engine/strategies.py`. Each one is a pure function of already-closed candles and the derived market analysis. None of them places orders, sizes positions or estimates a win probability.
+> **Retired from live signal publishing.** The pre-registered edge study found no strategy with a demonstrable edge (see [EDGE_EVALUATION_RESULTS.md](EDGE_EVALUATION_RESULTS.md)). The six evaluators remain in `backend/powersignals_engine/strategies.py` as research-only code used by backtests and research scripts; the live engine no longer calls them and creates no new strategy signals. Existing persisted signals still follow their lifecycle. `GET /api/v1/engine` reports `policy.liveSignalPublishing: false`.
+
+The repository contains six deterministic strategy evaluators in `backend/powersignals_engine/strategies.py`. Each one is a pure function of already-closed candles and the derived market analysis. None of them places orders, sizes positions or estimates a win probability. The rules below document the retired research logic; they are not active live signal rules.
 
 ## Shared rules
 

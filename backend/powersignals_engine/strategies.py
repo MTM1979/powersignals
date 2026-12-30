@@ -1,8 +1,11 @@
-"""The six deterministic strategy evaluators.
+"""Research-only deterministic strategy evaluators.
 
 Each evaluator is a pure function of already-closed candles and the derived
-market analysis. No strategy places an order, chooses position size or claims a
-win probability. The engine later applies risk, cost and lifecycle gates.
+market analysis. All six are retired from live signal publishing after the
+pre-registered edge study found no edge; the live engine no longer calls
+``evaluate_strategies``. They remain available only for research scripts and
+backtesting. No strategy places an order, chooses position size or claims a win
+probability.
 """
 
 from __future__ import annotations

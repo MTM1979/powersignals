@@ -44,7 +44,7 @@ Open each route directly over HTTPS (not only by clicking inside the app):
 ## 2a. Engine
 
 - [ ] `GET /health` returns `ok: true` and the expected provider/feed mode.
-- [ ] `GET /api/v1/engine` reports `liveExecution: false`, `confidenceIsProbability: false`, `volumeFabricated: false`, `newsFilterAvailable: false`.
+- [ ] `GET /api/v1/engine` reports `liveExecution: false`, `liveSignalPublishing: false`, `confidenceIsProbability: false`, `volumeFabricated: false`, `newsFilterAvailable: false`.
 - [ ] Every registry instrument maps to a provider symbol; no unverified substitution occurs.
 - [ ] A closed-candle signal carries `candleState` and its declared mode.
 - [ ] An incomplete candle never produces a final signal.

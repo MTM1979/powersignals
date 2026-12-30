@@ -2,11 +2,13 @@
 
 Every signal is a durable record with an auditable state history. The state machine lives in `backend/powersignals_engine/lifecycle.py`; transitions are persisted to `signal_events` and published to clients.
 
+> **No new live signals are generated.** All six strategy evaluators are retired from live signal publishing after the pre-registered edge study found no edge (see [EDGE_EVALUATION_RESULTS.md](EDGE_EVALUATION_RESULTS.md)). The engine still analyzes markets and resolves previously persisted signals through this lifecycle. The states below describe that lifecycle and the retired research/backtest path.
+
 ## States
 
 | State | Meaning |
 | --- | --- |
-| `NEW` | Signal created from a closed-candle strategy evaluation |
+| `NEW` | Signal created from a closed-candle strategy evaluation (research/backtest or pre-retirement history) |
 | `VALIDATING` | Freshness, geometry, cost and conflict gates are being checked |
 | `ACTIVE` | Validation passed; the plan is live |
 | `TARGET_1_HIT` | First target reached on a closed candle |

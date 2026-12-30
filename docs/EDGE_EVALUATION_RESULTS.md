@@ -1,9 +1,11 @@
 # Existing-strategy edge evaluation — results
 
 Status: complete. This report applies the pre-registered protocol in
-[`EDGE_EVALUATION_PLAN.md`](EDGE_EVALUATION_PLAN.md). No strategy, indicator,
-model or live-engine behaviour was changed. No tuning was performed after the
-holdout was opened.
+[`EDGE_EVALUATION_PLAN.md`](EDGE_EVALUATION_PLAN.md). The evaluation itself
+changed no strategy, indicator, model or live-engine behaviour, and no tuning
+was performed after the holdout was opened. After the verdicts were reported,
+the user explicitly approved retiring all six evaluators from live signal
+publishing; the implementation is described under "Live retirement" below.
 
 ## Headline
 
@@ -111,6 +113,24 @@ for the same reason: both it and random entries lose money. These are not edges.
 3. **No strategy passes.** All six fail the positive-net-average, CI-above-zero
    and beats-random criteria, and all six fail the gross-edge fallback for FIX.
    The pre-registered verdict is RETIRE for all six.
+
+## Live retirement
+
+On explicit user approval after these verdicts, all six strategy evaluators
+were retired from live signal publishing:
+
+- `Engine.run_analysis` still fetches data and publishes market analysis, but it
+  no longer imports or calls `evaluate_strategies`. It records an empty decision
+  list, no score and the rejection reason "All strategy evaluators are retired
+  from live signal publishing; analysis remains available but no new signals are
+  generated."
+- The engine creates no new signals on bootstrap or refresh. Previously
+  persisted signals remain in storage and continue through the normal lifecycle
+  resolution, expiry or cancellation; none are silently deleted or rewritten.
+- `GET /api/v1/engine` reports `policy.liveSignalPublishing: false`.
+- `backend/powersignals_engine/strategies.py` is retained unchanged in logic as
+  research-only code for `Backtester`, the edge-study scripts and parity tests.
+  No new strategy, model or indicator was added, and no parameters were tuned.
 
 ## Unavoidable differences from the live engine
 

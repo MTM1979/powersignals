@@ -35,6 +35,7 @@ def test_health_and_status(client: TestClient) -> None:
 
     status = client.get("/api/v1/engine").json()
     assert status["policy"]["liveExecution"] is False
+    assert status["policy"]["liveSignalPublishing"] is False
     assert status["policy"]["volumeFabricated"] is False
     assert status["timeframes"] == ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]
     assert status["storage"]["database"].endswith("api.db")

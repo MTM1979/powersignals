@@ -1013,11 +1013,18 @@ class Engine:
         historical.
         """
 
-        count = max(MIN_WARMUP, min(5000, bars + 120))
+        # ``bars`` counts M15 candles. Every other timeframe must cover the same
+        # wall-clock span plus its own indicator warm-up, or faster frames run
+        # out and most of the window is skipped as insufficient history.
+        span = bars * Timeframe.M15.seconds
+        counts = {
+            timeframe: max(MIN_WARMUP, min(5000, -(-span // timeframe.seconds) + 320))
+            for timeframe in ALL_TIMEFRAMES
+        }
         for timeframe in ALL_TIMEFRAMES:
             async with self._refresh_semaphore:
                 candles = await self.provider.fetch_candles(
-                    instrument, timeframe, count
+                    instrument, timeframe, counts[timeframe]
                 )
             self.repository.upsert_candles(candles)
         result: dict[Timeframe, list[Candle]] = {}
@@ -1025,7 +1032,7 @@ class Engine:
             result[timeframe] = [
                 candle
                 for candle in self.repository.get_candles(
-                    instrument.key, timeframe, min(5000, max(count, 300))
+                    instrument.key, timeframe, counts[timeframe]
                 )
                 if candle.is_closed
             ]

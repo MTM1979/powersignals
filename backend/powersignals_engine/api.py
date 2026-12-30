@@ -270,6 +270,7 @@ def create_app(
                 slippage_ticks=resolved.slippage_ticks,
                 stop_atr=resolved.stop_atr,
                 min_stop_ticks=resolved.min_stop_ticks,
+                memory_guard=resolved.memory_guard,
             )
             try:
                 result = await asyncio.to_thread(backtester.run, series)

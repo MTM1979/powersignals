@@ -156,3 +156,68 @@ def test_full_backtest_is_labelled_historical_and_split(tmp_path) -> None:
     assert out_of_sample["metrics"]["barsExamined"] > 0
     assert result["sampleSizes"]["inSampleTrades"] == in_sample["metrics"]["trades"]
     assert result["sampleSizes"]["outOfSampleTrades"] == out_of_sample["metrics"]["trades"]
+
+
+def test_backtester_memory_guard_toggle_changes_scoring(monkeypatch) -> None:
+    from powersignals_engine import backtest as backtest_module
+    from powersignals_engine.analog_memory import MemoryVerdict
+
+    calls: list[int] = []
+    verdict = MemoryVerdict(
+        samples=120,
+        neighbors=15,
+        long_agreement=0.0,
+        short_agreement=0.0,
+        mean_forward_atr=0.0,
+        median_distance=0.1,
+        horizon=12,
+        reliable=True,
+        note="forced disagreement",
+    )
+
+    def fake_verdict(candles, **kwargs):
+        calls.append(len(candles))
+        return verdict
+
+    monkeypatch.setattr(backtest_module, "compute_memory_verdict", fake_verdict)
+
+    async def scenario() -> tuple[dict, dict]:
+        provider = SimulatedProvider(seed=1979)
+        await provider.start()
+        try:
+            instrument = get_instrument("EUR/USD")
+            series = {}
+            for timeframe in (
+                Timeframe.M1,
+                Timeframe.M5,
+                Timeframe.M15,
+                Timeframe.H1,
+                Timeframe.H4,
+                Timeframe.D1,
+            ):
+                series[timeframe] = await provider.fetch_candles(
+                    instrument, timeframe, 400
+                )
+            guarded = Backtester(
+                instrument,
+                BacktestRequest(instrument="EUR/USD", bars=240, max_hold_bars=32),
+                memory_guard=True,
+            ).run(series)
+            unguarded = Backtester(
+                instrument,
+                BacktestRequest(instrument="EUR/USD", bars=240, max_hold_bars=32),
+                memory_guard=False,
+            ).run(series)
+            return guarded, unguarded
+        finally:
+            await provider.stop()
+
+    guarded, unguarded = asyncio.run(scenario())
+    # Every setup is rejected by the forced, reliable memory disagreement.
+    assert calls
+    assert guarded["request"]["memoryGuard"] is True
+    assert guarded["overall"]["metrics"]["setups"] == 0
+    assert guarded["overall"]["metrics"]["rejected"]["score"] > 0
+    assert unguarded["request"]["memoryGuard"] is False
+    assert unguarded["overall"]["metrics"]["setups"] > 0
+    assert unguarded["overall"]["metrics"]["trades"] > 0

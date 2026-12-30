@@ -125,6 +125,7 @@ def test_backtest_endpoint_is_historical(client: TestClient) -> None:
     assert payload["mode"] == "historical"
     assert payload["noLookAhead"] is True
     assert payload["profitableClaim"] is False
+    assert payload["request"]["memoryGuard"] is True
     stored = client.get(f"/api/v1/backtests/{payload['id']}")
     assert stored.status_code == 200
     assert stored.json()["result"]["mode"] == "historical"

@@ -74,6 +74,8 @@ class Settings:
     simulated_seed: int = 1979
     twelve_data_api_key: str = ""
     twelve_data_base_url: str = "https://api.twelvedata.com"
+    ccxt_exchanges: tuple[str, ...] = ("binance", "bybit", "okx")
+    memory_guard: bool = True
     stream_replay_size: int = 500
     stream_queue_size: int = 100
     max_stream_clients: int = 50
@@ -110,6 +112,8 @@ class Settings:
             simulated_seed=self.simulated_seed,
             twelve_data_api_key=self.twelve_data_api_key,
             twelve_data_base_url=self.twelve_data_base_url,
+            ccxt_exchanges=self.ccxt_exchanges,
+            memory_guard=self.memory_guard,
             stream_replay_size=self.stream_replay_size,
             stream_queue_size=self.stream_queue_size,
             max_stream_clients=self.max_stream_clients,
@@ -124,8 +128,18 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     if raw_mode not in {"auto", "live", "simulated"}:
         raise ValueError("POWERSIGNALS_DATA_MODE must be auto, live or simulated.")
     raw_provider = (values.get("POWERSIGNALS_PROVIDER") or "deriv").strip().lower()
-    if raw_provider not in {"deriv", "twelvedata", "simulated"}:
-        raise ValueError("POWERSIGNALS_PROVIDER must be deriv, twelvedata or simulated.")
+    if raw_provider not in {"deriv", "ccxt", "twelvedata", "simulated"}:
+        raise ValueError(
+            "POWERSIGNALS_PROVIDER must be deriv, ccxt, twelvedata or simulated."
+        )
+    raw_ccxt = (
+        values.get("POWERSIGNALS_CCXT_EXCHANGES") or "binance,bybit,okx"
+    ).strip().lower()
+    ccxt_exchanges = tuple(
+        dict.fromkeys(item.strip() for item in raw_ccxt.split(",") if item.strip())
+    )
+    if not ccxt_exchanges:
+        raise ValueError("POWERSIGNALS_CCXT_EXCHANGES must name at least one exchange.")
 
     origins = tuple(
         item.strip()
@@ -163,6 +177,8 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         simulated_seed=_int(values.get("POWERSIGNALS_SIMULATED_SEED"), 1979, 0, 2**31 - 1),
         twelve_data_api_key=(values.get("TWELVE_DATA_API_KEY") or "").strip(),
         twelve_data_base_url=(values.get("TWELVE_DATA_BASE_URL") or "https://api.twelvedata.com").rstrip("/"),
+        ccxt_exchanges=ccxt_exchanges,
+        memory_guard=_bool(values.get("POWERSIGNALS_MEMORY_GUARD"), True),
         stream_replay_size=_int(values.get("POWERSIGNALS_STREAM_REPLAY"), 500, 10, 10000),
         stream_queue_size=_int(values.get("POWERSIGNALS_STREAM_QUEUE"), 100, 10, 10000),
         max_stream_clients=_int(values.get("POWERSIGNALS_MAX_STREAM_CLIENTS"), 50, 1, 1000),

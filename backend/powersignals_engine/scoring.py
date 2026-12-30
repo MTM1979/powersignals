@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass
 
 from .analysis import MarketAnalysis, TimeframeAnalysis
+from .analog_memory import MEMORY_MIN_AGREEMENT, MemoryVerdict
 from .models import (
     ConfidenceBand,
     Direction,
@@ -191,6 +192,7 @@ def score_decision(
     session_quality: float,
     *,
     minimum_confidence: int = 65,
+    memory: MemoryVerdict | None = None,
 ) -> ScoreResult:
     direction = decision.direction
     conflicts: list[str] = []
@@ -207,6 +209,18 @@ def score_decision(
     )
     if opposing_alignment > 0.38:
         conflicts.append("The opposing timeframe alignment is substantial.")
+    # Analog memory is a fail-closed guard, never a bonus: agreeing analogs do
+    # not add confidence (which would double-count trend/momentum), while
+    # reliable disagreement caps the setup below the publishable band.
+    memory_agreement: float | None = None
+    if memory is not None and memory.reliable:
+        memory_agreement = memory.agreement(direction)
+        if memory_agreement < MEMORY_MIN_AGREEMENT:
+            conflicts.append(
+                f"Analog memory disagrees with {direction.value}: agreement "
+                f"{memory_agreement:.2f} across {memory.samples} realized analogs "
+                f"(minimum {MEMORY_MIN_AGREEMENT:.2f})."
+            )
 
     override = "counter_trend_reversal" in decision.overrides
     blocking_conflicts = conflicts

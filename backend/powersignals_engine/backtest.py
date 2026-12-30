@@ -19,6 +19,7 @@ from typing import Any
 
 from . import indicators
 from .analysis import MarketAnalysis, analyze_market
+from .analog_memory import compute_memory_verdict
 from .models import (
     Candle,
     CandleState,
@@ -149,6 +150,7 @@ class Backtester:
         slippage_ticks: float = 0.5,
         stop_atr: float = 1.5,
         min_stop_ticks: int = 8,
+        memory_guard: bool = True,
     ) -> None:
         self.instrument = instrument
         self.request = request.validate()
@@ -156,6 +158,7 @@ class Backtester:
         self.slippage_ticks = max(0.0, slippage_ticks)
         self.stop_atr = stop_atr
         self.min_stop_ticks = min_stop_ticks
+        self.memory_guard = memory_guard
         self._close_times: dict[Timeframe, list[datetime]] = {}
 
     def run(self, series: dict[Timeframe, list[Candle]]) -> dict[str, Any]:
@@ -257,6 +260,7 @@ class Backtester:
                 "entry": "next_bar_open",
                 "costs": "configured spread and slippage ticks",
                 "exitPolicy": "TP3 or stop or maximum holding period",
+                "memoryGuard": self.memory_guard,
             },
             "generatedAt": utc_now()
             .isoformat(timespec="milliseconds")
@@ -320,6 +324,13 @@ class Backtester:
                 segment.rejected["no_setup"] += 1
                 index += 1
                 continue
+            # The M15 slice ends at this closed bar, so the memory verdict sees
+            # only realized analog outcomes and cannot look ahead.
+            memory = (
+                compute_memory_verdict(slices[Timeframe.M15])
+                if self.memory_guard
+                else None
+            )
             scored = [
                 (
                     decision,
@@ -328,6 +339,7 @@ class Backtester:
                         decision,
                         quality,
                         minimum_confidence=self.request.min_confidence,
+                        memory=memory,
                     ),
                 )
                 for decision in decisions

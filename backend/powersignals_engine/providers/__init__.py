@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..config import Settings
 from .base import MarketDataProvider, ProviderError
+from .ccxt import CcxtProvider
 from .deriv import DerivProvider
 from .simulated import SimulatedProvider
 from .twelvedata import TwelveDataProvider
@@ -22,6 +23,8 @@ def create_provider(settings: Settings) -> MarketDataProvider:
             api_key=settings.twelve_data_api_key,
             base_url=settings.twelve_data_base_url,
         )
+    if settings.provider == "ccxt":
+        return CcxtProvider(exchanges=settings.ccxt_exchanges)
     if settings.provider == "deriv":
         return DerivProvider()
     raise ProviderError(f"Unsupported provider: {settings.provider}")
@@ -30,6 +33,7 @@ def create_provider(settings: Settings) -> MarketDataProvider:
 __all__ = [
     "MarketDataProvider",
     "ProviderError",
+    "CcxtProvider",
     "DerivProvider",
     "SimulatedProvider",
     "TwelveDataProvider",

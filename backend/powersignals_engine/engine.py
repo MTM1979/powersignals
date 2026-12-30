@@ -16,6 +16,7 @@ from typing import Any
 from . import lifecycle
 from .aggregation import AggregationSet
 from .analysis import MarketAnalysis, analyze_market
+from .analog_memory import compute_memory_verdict
 from .config import Settings
 from .instruments import BY_KEY, get_instrument, instruments_for_market
 from .models import (
@@ -342,6 +343,13 @@ class Engine:
                 return None
 
             quality, quality_note = session_quality(instrument, at)
+            memory = (
+                compute_memory_verdict(
+                    self.series.get(instrument.key, {}).get(Timeframe.M15, [])
+                )
+                if self.settings.memory_guard
+                else None
+            )
             scored: list[tuple[StrategyDecision, ScoreResult]] = []
             for decision in decisions:
                 result = score_decision(
@@ -349,6 +357,7 @@ class Engine:
                     decision,
                     quality,
                     minimum_confidence=self.settings.min_confidence,
+                    memory=memory,
                 )
                 scored.append((decision, result))
             scored.sort(key=lambda item: item[1].confidence, reverse=True)

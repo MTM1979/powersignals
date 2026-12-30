@@ -149,7 +149,7 @@ Returns `{"notifications": [...]}` newest first. `limit` is 1–500. Notificatio
 
 Bounds: `bars` 220–1200, `max_hold_bars` 4–1000, `walk_forward` 0.5–0.9, `baseline_interval` 5–200, `min_confidence` 0–100. Invalid bodies return `422`; invalid instrument or semantic bounds return `400`; a second concurrent request returns `429`; history failure returns `502`; a runtime failure returns `422`.
 
-The result includes `id`, `mode: "historical"`, in-sample/out-of-sample/overall segments, trades, baseline, metrics, sample sizes, warnings, `noLookAhead: true` and `profitableClaim: false`.
+The result includes `id`, `mode: "historical"`, in-sample/out-of-sample/overall segments, trades, baseline, metrics, sample sizes, warnings, `noLookAhead: true` and `profitableClaim: false`. `request.memoryGuard` reports whether the causal analog-memory guard was active (controlled by `POWERSIGNALS_MEMORY_GUARD`, default `true`; the request schema is unchanged).
 
 ### `GET /api/v1/backtests/{id}`
 

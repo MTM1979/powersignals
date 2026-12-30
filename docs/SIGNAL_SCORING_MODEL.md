@@ -58,9 +58,14 @@ The scoring layer collects conflicts:
 - higher-timeframe bias opposed to the direction;
 - multi-timeframe alignment below 0.08;
 - opposing alignment above 0.38;
-- any conflicts recorded by the analysis layer.
+- any conflicts recorded by the analysis layer;
+- reliable analog-memory disagreement below 0.40 agreement for the chosen direction.
 
 Any blocking conflict caps the score at **64**, which forces the no-trade band. The one exception is a support/resistance reversal with the recorded `counter_trend_reversal` override: the bias conflict is removed from the blocking set, but the multi-timeframe component and correlation penalty still reduce the score. The override is shown in the signal detail, never hidden.
+
+### Analog memory guard
+
+`score_decision(..., memory: MemoryVerdict | None = None)` is an optional keyword-only input. When `memory.reliable` is true and `memory.agreement(direction) < 0.40`, the scoring layer appends a blocking analog-memory conflict and therefore caps the score at 64. When memory agrees, or is unreliable, the score is unchanged: memory never adds points, so it cannot double-count trend/momentum evidence. The guard cannot be bypassed by a strategy override, and disabling it (`POWERSIGNALS_MEMORY_GUARD=false`) restores the pre-memory behavior exactly.
 
 ## Score explanation
 

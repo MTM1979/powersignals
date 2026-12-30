@@ -1,12 +1,13 @@
 # Data provider configuration
 
-Powersignals ships with one keyless live source, one deterministic offline source and one optional REST-history adapter. This document states exactly what is implemented, what is verified and what remains unsupported. It does not repeat provider marketing claims.
+Powersignals ships with one keyless live source (Deriv), one optional keyless crypto source (ccxt), one deterministic offline source and one optional REST-history adapter. This document states exactly what is implemented, what is verified and what remains unsupported. It does not repeat provider marketing claims.
 
 ## Implemented providers
 
 | Provider | Feed mode | Transport | Ticks | History | Credentials | Status in this repository |
 | --- | --- | --- | --- | --- | --- | --- |
 | Deriv public market data | `live` | WebSocket | Yes | Yes | None for public data | Short real tick and closed M1 aggregation verified |
+| ccxt (Binance/Bybit/OKX) | `live` | HTTPS REST | Polled public trades | Yes | None | Optional crypto-only adapter; public OHLCV and trade fetch exercised against live exchanges |
 | Simulated | `simulated` | In-process | Yes | Yes | None | Fully exercised by the test suite and smoke checks |
 | Twelve Data | `delayed` | HTTPS REST | No | Yes | `TWELVE_DATA_API_KEY` | Adapter implemented; **no real key was available, so live behavior is unverified** |
 | Alpha Vantage | — | — | — | — | — | Evaluated, not implemented |
@@ -32,6 +33,24 @@ Deriv OTC index symbols are **provider trackers**. They are not the exchange-tra
 The public endpoint needs no API key. The extension's separate Deriv account link uses a personal access token and App ID; that credential is never used by the Python engine and never written to disk.
 
 Deriv's terms, symbol availability and public endpoint behavior can change. Review the current Deriv developer terms before redistributing data.
+
+## ccxt crypto provider
+
+ccxt is an optional crypto-only provider; Deriv remains the default for Forex, metals and all other desks.
+
+```powershell
+$env:POWERSIGNALS_PROVIDER = "ccxt"
+$env:POWERSIGNALS_CCXT_EXCHANGES = "binance,bybit,okx"
+npm run engine
+```
+
+Rules:
+
+- `ccxt==4.6.0` is pinned in `backend/requirements.txt` and imported lazily. If it is missing, selecting `ccxt` raises a clear `ProviderError`; Deriv and simulated modes still work without it.
+- Only mapped crypto instruments are served: `BTC/USD` -> `BTC/USDT`, `ETH/USD` -> `ETH/USDT`. An unmapped instrument (for example `EUR/USD`) is rejected, never substituted with a similar ticker.
+- Exchanges are tried in the configured order with fallback; the first healthy exchange becomes preferred until it fails. Configured exchanges: `binance`, `bybit`, `okx` by default.
+- History uses public `fetch_ohlcv`; the most recent, still-forming exchange candle is marked `is_closed=False` and is excluded from decisions and backtests. Live ticks are polled from deduplicated public trades (`fetch_trades`), not exchange WebSocket subscriptions.
+- No API key, account scope or order endpoint is used. Public exchange endpoints, rate limits and terms still govern data use; review them before deploying.
 
 ## Simulated provider
 
@@ -84,7 +103,9 @@ This is an explicit unsupported state, not a hidden fallback. The engine raises 
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `POWERSIGNALS_PROVIDER` | `deriv` | `deriv`, `twelvedata` or `simulated` |
+| `POWERSIGNALS_PROVIDER` | `deriv` | `deriv`, `ccxt`, `twelvedata` or `simulated` |
+| `POWERSIGNALS_CCXT_EXCHANGES` | `binance,bybit,okx` | Comma-separated ccxt exchange fallback order |
+| `POWERSIGNALS_MEMORY_GUARD` | `true` | Causal analog-memory fail-closed guard for live analysis and backtests |
 | `POWERSIGNALS_DATA_MODE` | `auto` | `auto`, `live` or `simulated` |
 | `POWERSIGNALS_HOST` | `127.0.0.1` | Bind address |
 | `POWERSIGNALS_PORT` | `8000` | Bind port |
@@ -132,6 +153,8 @@ The extension reads the same engine at `http://127.0.0.1:8000` (configured in `e
 | Symptom | Check |
 | --- | --- |
 | `TWELVE_DATA_API_KEY is required` | Set the key in the same PowerShell session that runs `npm run engine` |
+| `ccxt is not installed` | Install `backend/requirements.txt`, or keep `POWERSIGNALS_PROVIDER=deriv` |
+| `ccxt has no configured mapping for ...` | Use `BTC/USD` or `ETH/USD`, or extend the mapped crypto symbols in the provider |
 | Provider status `stale` | Check network access, provider status page and `POWERSIGNALS_STALE_SECONDS`; compare `providerStatus.marketNow` with `clockSyncedAt` |
 | `clockSource` is `host` | The engine has not received a Deriv `time` response yet; check the WebSocket connection |
 | `clockOffsetSeconds` is unexpectedly large | The host clock differs from Deriv server time; the engine corrects feed-relative decisions, but fix the host clock for logs and other tools |

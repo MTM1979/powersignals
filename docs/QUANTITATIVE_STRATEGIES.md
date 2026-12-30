@@ -92,6 +92,16 @@ Setup score starts at 0.60 and adds up to 0.16 for ADX strength. Spread and slip
 
 A verified economic calendar is not available. The engine and UI show **news filtering unavailable** rather than pretending to avoid news events.
 
+## Analog memory guard
+
+`backend/powersignals_engine/analog_memory.py` adds a causal, provider-agnostic filter around the scoring layer. It retrieves past M15 setups with similar causal features (EMA20/EMA50 distance, RSI14, ATR14-normalized 4-bar return, candle body and 20-bar range position) and measures their realized forward outcomes over a 12-bar horizon.
+
+- Only candles at or before the decision bar are read; an analog is eligible only when `t + horizon <= decision`.
+- A verdict is reliable only with at least 30 realized analogs. Reliable agreement below 0.40 in the signal direction adds a blocking conflict, capping the score at 64 (no trade).
+- Agreement never adds score: this avoids double-counting the trend, momentum and multi-timeframe components.
+- The guard is on by default (`POWERSIGNALS_MEMORY_GUARD=true`) and can be disabled for comparison.
+- It is a pure pattern port of episodic memory retrieval; it does not call an LLM, mutate memory, retrain or place orders.
+
 ## What the strategies do not do
 
 - They do not place, modify or close orders.

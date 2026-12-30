@@ -6,6 +6,7 @@
 - [Data provider configuration](DATA_PROVIDER_CONFIGURATION.md)
 - [Technical indicators](TECHNICAL_INDICATORS.md)
 - [Quantitative strategies](QUANTITATIVE_STRATEGIES.md)
+- [Open-source component assessment and signal upgrade](OPEN_SOURCE_SIGNAL_UPGRADE.md)
 - [Signal scoring model](SIGNAL_SCORING_MODEL.md)
 - [Signal lifecycle](SIGNAL_LIFECYCLE.md)
 - [Live Deriv audit and clock alignment](LIVE_DERIV_AUDIT.md)

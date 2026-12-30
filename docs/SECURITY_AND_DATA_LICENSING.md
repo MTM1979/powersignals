@@ -74,6 +74,19 @@ Powersignals is a local, informational tool. It does not execute trades, hold br
 - Twelve Data's terms may restrict caching, redistribution and commercial use. Review them for your account before deploying.
 - No key was available for this repository, so live behavior and exact entitlement are unverified.
 
+### ccxt public exchange data
+
+- Optional crypto-only adapter using the MIT-licensed `ccxt` library (`ccxt==4.6.0`).
+- Uses public exchange OHLCV and public trade endpoints without an API key, account scope or order endpoint.
+- Exchange availability, rate limits and terms govern use; review the relevant exchange terms before deploying or redistributing data.
+- ccxt is a dependency with transitive packages; review dependency updates before upgrading.
+
+### Analog memory guard
+
+- Implemented locally as pure Python (`analog_memory.py`); it makes no network calls, invokes no LLM and has no external service dependency.
+- Inputs are closed candles already stored/fetched by the engine; the verdict only adds a conflict that caps the score. It cannot place, size or modify an order.
+- Pattern adapted from an MIT-licensed upstream project; no upstream code was copied.
+
 ### Alpha Vantage and Polygon/Massive
 
 - Evaluated, **not implemented**.

@@ -96,6 +96,7 @@ signal + lifecycle events → SQLite → SSE/WebSocket → app + extension
 | Provider | Mode | Status |
 | --- | --- | --- |
 | Deriv public WebSocket | `live` | Short real tick, closed M1 aggregation and server-clock synchronization verified; long-run uptime unverified |
+| ccxt (Binance/Bybit/OKX) | `live` | Optional crypto-only provider; public OHLCV and polled trades verified against live exchanges; no API key or order scope |
 | Simulated | `simulated` | Fully deterministic and covered by tests |
 | Twelve Data REST | `delayed` | Implemented; no real key available, so live behavior unverified |
 | Alpha Vantage | — | Evaluated, not implemented |
@@ -108,6 +109,8 @@ Deriv OTC index symbols are provider trackers, not exchange cash indices. See [D
 The six strategies are EMA trend following, momentum breakout, trend pullback, support/resistance reversal, gold/silver specialist and forex specialist. Each records its evidence, and any counter-trend override is visible in the signal detail.
 
 Confidence bands: **85–100 very strong**, **75–84 strong**, **65–74 moderate**, below 65 no trade. The default publish threshold is 65. Read [QUANTITATIVE_STRATEGIES.md](docs/QUANTITATIVE_STRATEGIES.md) and [SIGNAL_SCORING_MODEL.md](docs/SIGNAL_SCORING_MODEL.md).
+
+An optional causal analog-memory guard compares the current M15 setup with past realized outcomes. Reliable disagreement caps the score at 64 (no trade); agreement never adds points. Set `POWERSIGNALS_MEMORY_GUARD=false` to disable it.
 
 ### Lifecycle
 
@@ -201,6 +204,7 @@ No verified public retail API is assumed. The Exness flow is a local label, not 
 - [Data provider configuration](docs/DATA_PROVIDER_CONFIGURATION.md)
 - [Technical indicators](docs/TECHNICAL_INDICATORS.md)
 - [Quantitative strategies](docs/QUANTITATIVE_STRATEGIES.md)
+- [Open-source component assessment](docs/OPEN_SOURCE_SIGNAL_UPGRADE.md)
 - [Signal scoring model](docs/SIGNAL_SCORING_MODEL.md)
 - [Signal lifecycle](docs/SIGNAL_LIFECYCLE.md)
 - [Backtesting guide](docs/BACKTESTING_GUIDE.md)

@@ -34,7 +34,9 @@ All engine settings are environment variables read at process start. Changing on
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `POWERSIGNALS_PROVIDER` | `deriv` | `deriv`, `twelvedata`, `simulated` |
+| `POWERSIGNALS_PROVIDER` | `deriv` | `deriv`, `ccxt`, `twelvedata`, `simulated` |
+| `POWERSIGNALS_CCXT_EXCHANGES` | `binance,bybit,okx` | ccxt exchange fallback order |
+| `POWERSIGNALS_MEMORY_GUARD` | `true` | Causal analog-memory guard (live and backtests) |
 | `POWERSIGNALS_DATA_MODE` | `auto` | `auto`, `live`, `simulated` |
 | `POWERSIGNALS_HOST` | `127.0.0.1` | Do not expose without authentication |
 | `POWERSIGNALS_PORT` | `8000` | |

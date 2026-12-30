@@ -13,12 +13,14 @@ long-only baseline.
 from __future__ import annotations
 
 from bisect import bisect_right
+from statistics import median
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
 from . import indicators
-from .analysis import MarketAnalysis, analyze_market
+from .analysis import analyze_market
+from .memory import TradeMemory
 from .models import (
     Candle,
     CandleState,
@@ -149,6 +151,8 @@ class Backtester:
         slippage_ticks: float = 0.5,
         stop_atr: float = 1.5,
         min_stop_ticks: int = 8,
+        required: tuple[Timeframe, ...] = REQUIRED,
+        memory: TradeMemory | None = None,
     ) -> None:
         self.instrument = instrument
         self.request = request.validate()
@@ -156,6 +160,11 @@ class Backtester:
         self.slippage_ticks = max(0.0, slippage_ticks)
         self.stop_atr = stop_atr
         self.min_stop_ticks = min_stop_ticks
+        if not {Timeframe.H4, Timeframe.H1, Timeframe.M15} <= set(required):
+            raise ValueError("H4, H1 and M15 are always required.")
+        self.required = required
+        # Opt-in veto gate. ``None`` leaves the deterministic behaviour unchanged.
+        self.memory = memory
         self._close_times: dict[Timeframe, list[datetime]] = {}
 
     def run(self, series: dict[Timeframe, list[Candle]]) -> dict[str, Any]:
@@ -177,7 +186,7 @@ class Backtester:
             raise ValueError(
                 f"Only {len(m15)} M15 candles are available after the requested window."
             )
-        for timeframe in REQUIRED:
+        for timeframe in self.required:
             prepared[timeframe] = prepared.get(timeframe, [])
             if len(prepared[timeframe]) < 30:
                 raise ValueError(
@@ -222,7 +231,7 @@ class Backtester:
         )
         overall.bars_examined = segments[0].bars_examined + segments[1].bars_examined
         overall.setups = segments[0].setups + segments[1].setups
-        for key in overall.rejected:
+        for key in sorted(set(segments[0].rejected) | set(segments[1].rejected)):
             overall.rejected[key] = (
                 segments[0].rejected.get(key, 0) + segments[1].rejected.get(key, 0)
             )
@@ -253,7 +262,7 @@ class Backtester:
                 "walkForward": self.request.walk_forward,
                 "baselineInterval": self.request.baseline_interval,
                 "minConfidence": self.request.min_confidence,
-                "timeframes": [timeframe.value for timeframe in REQUIRED],
+                "timeframes": [timeframe.value for timeframe in self.required],
                 "entry": "next_bar_open",
                 "costs": "configured spread and slippage ticks",
                 "exitPolicy": "TP3 or stop or maximum holding period",
@@ -299,13 +308,13 @@ class Backtester:
             candle = m15[index]
             slices = {
                 timeframe: self._slice(prepared, timeframe, candle.close_time)
-                for timeframe in REQUIRED
+                for timeframe in self.required
             }
             if any(len(items) < 30 for items in slices.values()):
                 segment.rejected["insufficient_history"] += 1
                 index += 1
                 continue
-            analysis = analyze_market(self.instrument, slices, required=REQUIRED)
+            analysis = analyze_market(self.instrument, slices, required=self.required)
             if analysis is None:
                 segment.rejected["insufficient_history"] += 1
                 index += 1
@@ -381,6 +390,29 @@ class Backtester:
                 segment.rejected["risk"] += 1
                 index += 1
                 continue
+            if self.memory is not None:
+                features = tuple(item.score for item in score.components)
+                verdict = self.memory.assess(
+                    self.instrument.key,
+                    decision.direction,
+                    features,
+                    as_of=candle.close_time,
+                )
+                # Vetoed setups are still remembered (shadow outcome), otherwise
+                # a veto could never be revised. The record becomes visible
+                # only once its exit time has passed.
+                self.memory.add(
+                    self.instrument.key,
+                    decision.direction,
+                    features,
+                    trade.r_multiple,
+                    opened_at=trade.entry_at,
+                    closed_at=trade.exit_at,
+                )
+                if verdict.veto:
+                    segment.rejected["memory"] = segment.rejected.get("memory", 0) + 1
+                    index += 1
+                    continue
             segment.trades.append(trade)
             index = max(index + 1, trade.exit_index + 1)
 
@@ -389,6 +421,26 @@ class Backtester:
             "half_spread": self.spread_ticks / 2.0,
             "slippage": self.slippage_ticks,
         }
+
+    def _net_r(
+        self,
+        exit_price: float,
+        entry_price: float,
+        sign: int,
+        stop_distance: float,
+        *,
+        market_exit: bool = True,
+    ) -> float:
+        """R multiple after exit-side costs; entry costs are already in the price.
+
+        A stop or time exit crosses the spread and slips. A target is a limit
+        order, so it pays the half spread only.
+        """
+
+        costs = self.request_costs()
+        ticks = costs["half_spread"] + (costs["slippage"] if market_exit else 0.0)
+        gross = (exit_price - entry_price) * sign
+        return (gross - ticks * self.instrument.tick_size) / stop_distance
 
     def _simulate(
         self,
@@ -427,7 +479,7 @@ class Backtester:
                     fill = candle.open if candle.open <= stop else stop
                 else:
                     fill = candle.open if candle.open >= stop else stop
-                r_multiple = (fill - entry_price) * sign / stop_distance
+                r_multiple = self._net_r(fill, entry_price, sign, stop_distance)
                 return SimulatedTrade(
                     direction=direction,
                     entry_at=entry_at,
@@ -457,7 +509,9 @@ class Backtester:
                     exit=target,
                     stop=stop,
                     target=target,
-                    r_multiple=3.0,
+                    r_multiple=self._net_r(
+                        target, entry_price, sign, stop_distance, market_exit=False
+                    ),
                     bars_held=index - entry_index + 1,
                     outcome="target_3",
                     ambiguous=False,
@@ -466,7 +520,7 @@ class Backtester:
                     exit_index=index,
                 )
         last = candles[min(len(candles) - 1, end_index - 1)]
-        r_multiple = (last.close - entry_price) * sign / stop_distance
+        r_multiple = self._net_r(last.close, entry_price, sign, stop_distance)
         return SimulatedTrade(
             direction=direction,
             entry_at=entry_at,
@@ -560,7 +614,7 @@ def _metrics(
         "winRate": round(len(wins) / total, 4) if total else None,
         "totalR": round(sum(r_values), 4),
         "averageR": round(sum(r_values) / total, 4) if total else None,
-        "medianR": round(sorted(r_values)[total // 2], 4) if total else None,
+        "medianR": round(median(r_values), 4) if total else None,
         "profitFactor": round(gross_win / gross_loss, 4) if gross_loss > 0 else None,
         "expectancyR": round(sum(r_values) / total, 4) if total else None,
         "maxDrawdownR": round(max_drawdown, 4),

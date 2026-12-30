@@ -48,7 +48,7 @@ def test_stop_wins_inside_one_simulated_candle() -> None:
         bar(0, open_=100.0, high=100.1, low=99.9, close=100.0),
         bar(1, open_=100.0, high=103.2, low=98.5, close=100.2),
     ]
-    backtester = Backtester(instrument, BacktestRequest(instrument="EUR/USD"))
+    backtester = Backtester(instrument, BacktestRequest(instrument="EUR/USD"), spread_ticks=0, slippage_ticks=0)
     trade = backtester._simulate(Direction.BUY, risk, candles, 1, 2)
     assert trade is not None
     assert trade.outcome == "stop_loss"
@@ -64,7 +64,7 @@ def test_gap_through_stop_uses_the_worse_open() -> None:
         bar(0, open_=100.0, high=100.1, low=99.9, close=100.0),
         bar(1, open_=97.0, high=97.2, low=96.0, close=96.5),
     ]
-    backtester = Backtester(instrument, BacktestRequest(instrument="EUR/USD"))
+    backtester = Backtester(instrument, BacktestRequest(instrument="EUR/USD"), spread_ticks=0, slippage_ticks=0)
     trade = backtester._simulate(Direction.BUY, risk, candles, 1, 2)
     assert trade is not None
     assert trade.outcome == "stop_loss"
@@ -79,7 +79,7 @@ def test_target_gap_never_fills_better_than_target() -> None:
         bar(0, open_=100.0, high=100.1, low=99.9, close=100.0),
         bar(1, open_=103.5, high=104.0, low=103.1, close=103.8),
     ]
-    backtester = Backtester(instrument, BacktestRequest(instrument="EUR/USD"))
+    backtester = Backtester(instrument, BacktestRequest(instrument="EUR/USD"), spread_ticks=0, slippage_ticks=0)
     trade = backtester._simulate(Direction.BUY, risk, candles, 1, 2)
     assert trade is not None
     assert trade.outcome == "target_3"
@@ -156,3 +156,20 @@ def test_full_backtest_is_labelled_historical_and_split(tmp_path) -> None:
     assert out_of_sample["metrics"]["barsExamined"] > 0
     assert result["sampleSizes"]["inSampleTrades"] == in_sample["metrics"]["trades"]
     assert result["sampleSizes"]["outOfSampleTrades"] == out_of_sample["metrics"]["trades"]
+
+
+def test_backtest_history_covers_every_timeframe(tmp_path):
+    """Regression: faster frames used to run out, skipping most of the window."""
+    from fastapi.testclient import TestClient
+
+    from powersignals_engine.api import create_app
+    from powersignals_engine.config import load_settings
+
+    app = create_app(load_settings({
+        "POWERSIGNALS_PROVIDER": "simulated",
+        "POWERSIGNALS_DB_PATH": str(tmp_path / "bt.db"),
+        "POWERSIGNALS_INSTRUMENTS": "BTC/USD",
+    }))
+    with TestClient(app) as client:
+        body = client.post("/api/v1/backtests", json={"instrument": "BTC/USD", "bars": 300}).json()
+    assert sum(s["rejected"]["insufficient_history"] for s in body["segments"]) == 0

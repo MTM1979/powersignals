@@ -63,7 +63,7 @@ Each segment reports:
 - `expectancyR`;
 - `maxDrawdownR`;
 - `barsExamined`, `setups`, `tradesPerHundredBars`, `exposureBars`;
-- `rejected` counts by reason: `score`, `risk`, `session`, `insufficient_history`, `no_setup`.
+- `rejected` counts by reason: `score`, `risk`, `session`, `insufficient_history`, `no_setup` (plus `memory` when the research gate is on).
 
 R is measured against the signal's own stop distance. A win rate without the sample size, the costs and the out-of-sample split is not meaningful.
 
@@ -93,3 +93,31 @@ Backtest requests and results are stored in the `backtests` table as JSON with a
 The strategies and indicators are deterministic. Given the same candles, settings and costs, the same trades result. Provider history can change as the provider revises candles; record the retrieval time when comparing runs.
 
 See [QUANTITATIVE_STRATEGIES.md](QUANTITATIVE_STRATEGIES.md), [SIGNAL_SCORING_MODEL.md](SIGNAL_SCORING_MODEL.md) and [TESTING_AND_VALIDATION.md](TESTING_AND_VALIDATION.md).
+
+## Exit costs
+
+A stop or time exit pays half the spread plus slippage; a target pays the half spread only. Stop and target trigger prices are not spread-adjusted.
+
+## Trade-memory gate (research only)
+
+`Backtester(memory=TradeMemory())` vetoes a setup when its 20 most similar closed outcomes (same instrument and direction) average -0.10 R or worse. It is **not** used by the live engine or the API.
+
+Run of 2026-12-30, September 2021 to March 2022, H4/H1/M15 only (no M1/M5), public ejtraderLabs candles, assumed spreads (see `backend/scripts/research_backtest.py`):
+
+| Instrument | Variant | Trades | Win rate | Total R | Avg R | PF | Max DD (R) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| EUR/USD | baseline | 336 | 22.0% | -83.8 | -0.249 | 0.7 | 102.0 |
+| EUR/USD | memory | 204 | 23.5% | -44.7 | -0.219 | 0.73 | 61.2 |
+| GBP/USD | baseline | 366 | 22.7% | -75.1 | -0.205 | 0.75 | 99.3 |
+| GBP/USD | memory | 283 | 22.3% | -69.7 | -0.246 | 0.7 | 95.4 |
+| USD/JPY | baseline | 332 | 23.2% | -68.2 | -0.206 | 0.75 | 92.3 |
+| USD/JPY | memory | 274 | 23.7% | -51.9 | -0.189 | 0.77 | 71.0 |
+| XAU/USD | baseline | 352 | 25.9% | -54.4 | -0.155 | 0.81 | 73.6 |
+| XAU/USD | memory | 295 | 24.1% | -56.4 | -0.191 | 0.77 | 80.9 |
+
+Every variant lost after costs. The gate raised average R on EUR/USD and USD/JPY and lowered it on GBP/USD and XAU/USD, so it shows no reliable edge and stays off.
+
+```bash
+cd backend
+PYTHONPATH=. python scripts/research_backtest.py <data-dir> --instrument EUR/USD --windows 11
+```

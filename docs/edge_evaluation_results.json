@@ -1,0 +1,2033 @@
+{
+ "config": {
+  "dataSource": "ejtraderLabs/historical-data (Apache-2.0)",
+  "timeframes": [
+   "4h",
+   "1h",
+   "15m"
+  ],
+  "devStart": "2014-01-01T00:00:00.000Z",
+  "devEnd": "2019-01-01T00:00:00.000Z",
+  "holdoutEnd": "2021-01-01T00:00:00.000Z",
+  "spreadsTicks": {
+   "EUR/USD": 10,
+   "GBP/USD": 14,
+   "USD/JPY": 12,
+   "XAU/USD": 30
+  },
+  "slippageFractionOfSpread": 0.2,
+  "maxHoldBars": 96,
+  "minConfidence": 65,
+  "bootstrapResamples": 10000,
+  "randomRuns": 1000,
+  "seed": 1979,
+  "stepsPerPeriod": 0,
+  "costModel": "entry/stop/time pay half spread + slippage; target pays half spread; spread>=20% of stop rejects"
+ },
+ "verdicts": {
+  "ema_trend": {
+   "verdict": "RETIRE",
+   "criteria": {
+    "tradesAtLeast200": true,
+    "netMeanPositive": false,
+    "ciAboveZero": false,
+    "beatsRandom": false,
+    "devNetPositive": false
+   },
+   "primaryPass": false,
+   "grossEdgeBoth": false
+  },
+  "momentum_breakout": {
+   "verdict": "RETIRE",
+   "criteria": {
+    "tradesAtLeast200": true,
+    "netMeanPositive": false,
+    "ciAboveZero": false,
+    "beatsRandom": false,
+    "devNetPositive": false
+   },
+   "primaryPass": false,
+   "grossEdgeBoth": false
+  },
+  "trend_pullback": {
+   "verdict": "RETIRE",
+   "criteria": {
+    "tradesAtLeast200": true,
+    "netMeanPositive": false,
+    "ciAboveZero": false,
+    "beatsRandom": false,
+    "devNetPositive": false
+   },
+   "primaryPass": false,
+   "grossEdgeBoth": false
+  },
+  "support_resistance_reversal": {
+   "verdict": "RETIRE",
+   "criteria": {
+    "tradesAtLeast200": true,
+    "netMeanPositive": false,
+    "ciAboveZero": false,
+    "beatsRandom": false,
+    "devNetPositive": false
+   },
+   "primaryPass": false,
+   "grossEdgeBoth": false
+  },
+  "gold_silver_specialist": {
+   "verdict": "RETIRE",
+   "criteria": {
+    "tradesAtLeast200": true,
+    "netMeanPositive": false,
+    "ciAboveZero": false,
+    "beatsRandom": false,
+    "devNetPositive": false
+   },
+   "primaryPass": false,
+   "grossEdgeBoth": false
+  },
+  "forex_specialist": {
+   "verdict": "RETIRE",
+   "criteria": {
+    "tradesAtLeast200": true,
+    "netMeanPositive": false,
+    "ciAboveZero": false,
+    "beatsRandom": false,
+    "devNetPositive": false
+   },
+   "primaryPass": false,
+   "grossEdgeBoth": false
+  }
+ },
+ "pooled": {
+  "ema_trend": {
+   "dev": {
+    "gross": {
+     "trades": 9914,
+     "wins": 2557,
+     "winRate": 0.2579,
+     "totalR": -105.1783,
+     "avgR": -0.0106,
+     "profitFactor": 0.9858,
+     "maxDrawdownR": 214.3877,
+     "ciLow": -0.0442,
+     "ciHigh": 0.0231,
+     "randomP": 0.5175,
+     "signals": 119754,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 9794,
+     "wins": 2311,
+     "winRate": 0.236,
+     "totalR": -1607.4447,
+     "avgR": -0.1641,
+     "profitFactor": 0.8003,
+     "maxDrawdownR": 1625.613,
+     "ciLow": -0.1968,
+     "ciHigh": -0.1305,
+     "randomP": 0.4476,
+     "signals": 119754,
+     "riskRejected": 3590
+    }
+   },
+   "holdout": {
+    "gross": {
+     "trades": 3726,
+     "wins": 962,
+     "winRate": 0.2582,
+     "totalR": -58.3856,
+     "avgR": -0.0157,
+     "profitFactor": 0.979,
+     "maxDrawdownR": 137.1521,
+     "ciLow": -0.0697,
+     "ciHigh": 0.0399,
+     "randomP": 0.4605,
+     "signals": 45192,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 3638,
+     "wins": 865,
+     "winRate": 0.2378,
+     "totalR": -606.0119,
+     "avgR": -0.1666,
+     "profitFactor": 0.7974,
+     "maxDrawdownR": 606.0119,
+     "ciLow": -0.2214,
+     "ciHigh": -0.1109,
+     "randomP": 0.5345,
+     "signals": 45192,
+     "riskRejected": 2129
+    }
+   }
+  },
+  "momentum_breakout": {
+   "dev": {
+    "gross": {
+     "trades": 6780,
+     "wins": 1758,
+     "winRate": 0.2593,
+     "totalR": 25.2893,
+     "avgR": 0.0037,
+     "profitFactor": 1.005,
+     "maxDrawdownR": 161.2763,
+     "ciLow": -0.0391,
+     "ciHigh": 0.0455,
+     "randomP": 0.2278,
+     "signals": 15889,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 6359,
+     "wins": 1512,
+     "winRate": 0.2378,
+     "totalR": -978.5828,
+     "avgR": -0.1539,
+     "profitFactor": 0.8126,
+     "maxDrawdownR": 987.7618,
+     "ciLow": -0.195,
+     "ciHigh": -0.1119,
+     "randomP": 0.3117,
+     "signals": 15889,
+     "riskRejected": 1176
+    }
+   },
+   "holdout": {
+    "gross": {
+     "trades": 2749,
+     "wins": 696,
+     "winRate": 0.2532,
+     "totalR": -45.6371,
+     "avgR": -0.0166,
+     "profitFactor": 0.9779,
+     "maxDrawdownR": 95.0976,
+     "ciLow": -0.0814,
+     "ciHigh": 0.047,
+     "randomP": 0.4605,
+     "signals": 6575,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 2463,
+     "wins": 579,
+     "winRate": 0.2351,
+     "totalR": -389.1571,
+     "avgR": -0.158,
+     "profitFactor": 0.8087,
+     "maxDrawdownR": 394.4255,
+     "ciLow": -0.2252,
+     "ciHigh": -0.0901,
+     "randomP": 0.4176,
+     "signals": 6575,
+     "riskRejected": 735
+    }
+   }
+  },
+  "trend_pullback": {
+   "dev": {
+    "gross": {
+     "trades": 9843,
+     "wins": 2567,
+     "winRate": 0.2608,
+     "totalR": 85.7209,
+     "avgR": 0.0087,
+     "profitFactor": 1.0117,
+     "maxDrawdownR": 225.9886,
+     "ciLow": -0.0258,
+     "ciHigh": 0.044,
+     "randomP": 0.1309,
+     "signals": 40713,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 9452,
+     "wins": 2217,
+     "winRate": 0.2346,
+     "totalR": -1577.5536,
+     "avgR": -0.1669,
+     "profitFactor": 0.7989,
+     "maxDrawdownR": 1585.0224,
+     "ciLow": -0.2006,
+     "ciHigh": -0.1331,
+     "randomP": 0.4925,
+     "signals": 40713,
+     "riskRejected": 2143
+    }
+   },
+   "holdout": {
+    "gross": {
+     "trades": 3812,
+     "wins": 976,
+     "winRate": 0.256,
+     "totalR": -39.06,
+     "avgR": -0.0102,
+     "profitFactor": 0.9863,
+     "maxDrawdownR": 184.9466,
+     "ciLow": -0.0649,
+     "ciHigh": 0.0439,
+     "randomP": 0.3756,
+     "signals": 16492,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 3553,
+     "wins": 838,
+     "winRate": 0.2359,
+     "totalR": -573.1845,
+     "avgR": -0.1613,
+     "profitFactor": 0.8047,
+     "maxDrawdownR": 590.1565,
+     "ciLow": -0.217,
+     "ciHigh": -0.1058,
+     "randomP": 0.4615,
+     "signals": 16492,
+     "riskRejected": 1251
+    }
+   }
+  },
+  "support_resistance_reversal": {
+   "dev": {
+    "gross": {
+     "trades": 11300,
+     "wins": 2927,
+     "winRate": 0.259,
+     "totalR": -62.5188,
+     "avgR": -0.0055,
+     "profitFactor": 0.9926,
+     "maxDrawdownR": 236.4605,
+     "ciLow": -0.0366,
+     "ciHigh": 0.0256,
+     "randomP": 0.3467,
+     "signals": 44837,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 10868,
+     "wins": 2565,
+     "winRate": 0.236,
+     "totalR": -1773.7863,
+     "avgR": -0.1632,
+     "profitFactor": 0.8023,
+     "maxDrawdownR": 1787.2729,
+     "ciLow": -0.1952,
+     "ciHigh": -0.1312,
+     "randomP": 0.4386,
+     "signals": 44837,
+     "riskRejected": 2286
+    }
+   },
+   "holdout": {
+    "gross": {
+     "trades": 4501,
+     "wins": 1146,
+     "winRate": 0.2546,
+     "totalR": -81.6075,
+     "avgR": -0.0181,
+     "profitFactor": 0.9757,
+     "maxDrawdownR": 154.8058,
+     "ciLow": -0.0687,
+     "ciHigh": 0.0313,
+     "randomP": 0.4685,
+     "signals": 18538,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 4218,
+     "wins": 994,
+     "winRate": 0.2357,
+     "totalR": -699.3574,
+     "avgR": -0.1658,
+     "profitFactor": 0.7988,
+     "maxDrawdownR": 703.3651,
+     "ciLow": -0.2154,
+     "ciHigh": -0.1151,
+     "randomP": 0.4915,
+     "signals": 18538,
+     "riskRejected": 1398
+    }
+   }
+  },
+  "gold_silver_specialist": {
+   "dev": {
+    "gross": {
+     "trades": 2552,
+     "wins": 663,
+     "winRate": 0.2598,
+     "totalR": -8.4262,
+     "avgR": -0.0033,
+     "profitFactor": 0.9956,
+     "maxDrawdownR": 88.3986,
+     "ciLow": -0.07,
+     "ciHigh": 0.0637,
+     "randomP": 0.6264,
+     "signals": 27173,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 2474,
+     "wins": 568,
+     "winRate": 0.2296,
+     "totalR": -535.3512,
+     "avgR": -0.2164,
+     "profitFactor": 0.744,
+     "maxDrawdownR": 547.3176,
+     "ciLow": -0.2813,
+     "ciHigh": -0.1514,
+     "randomP": 0.6733,
+     "signals": 27173,
+     "riskRejected": 1568
+    }
+   },
+   "holdout": {
+    "gross": {
+     "trades": 974,
+     "wins": 243,
+     "winRate": 0.2495,
+     "totalR": -56.0584,
+     "avgR": -0.0576,
+     "profitFactor": 0.9234,
+     "maxDrawdownR": 67.5299,
+     "ciLow": -0.1645,
+     "ciHigh": 0.0472,
+     "randomP": 0.8771,
+     "signals": 10060,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 927,
+     "wins": 213,
+     "winRate": 0.2298,
+     "totalR": -183.1429,
+     "avgR": -0.1976,
+     "profitFactor": 0.76,
+     "maxDrawdownR": 189.1604,
+     "ciLow": -0.3024,
+     "ciHigh": -0.0914,
+     "randomP": 0.8901,
+     "signals": 10060,
+     "riskRejected": 504
+    }
+   }
+  },
+  "forex_specialist": {
+   "dev": {
+    "gross": {
+     "trades": 5687,
+     "wins": 1388,
+     "winRate": 0.2441,
+     "totalR": -371.2939,
+     "avgR": -0.0653,
+     "profitFactor": 0.9143,
+     "maxDrawdownR": 394.5276,
+     "ciLow": -0.1095,
+     "ciHigh": -0.0211,
+     "randomP": 0.983,
+     "signals": 27252,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 5712,
+     "wins": 1294,
+     "winRate": 0.2265,
+     "totalR": -1108.9177,
+     "avgR": -0.1941,
+     "profitFactor": 0.766,
+     "maxDrawdownR": 1127.5065,
+     "ciLow": -0.2371,
+     "ciHigh": -0.1517,
+     "randomP": 0.955,
+     "signals": 27252,
+     "riskRejected": 412
+    }
+   },
+   "holdout": {
+    "gross": {
+     "trades": 2205,
+     "wins": 574,
+     "winRate": 0.2603,
+     "totalR": 12.4653,
+     "avgR": 0.0057,
+     "profitFactor": 1.0076,
+     "maxDrawdownR": 83.9464,
+     "ciLow": -0.0651,
+     "ciHigh": 0.0789,
+     "randomP": 0.1818,
+     "signals": 10304,
+     "riskRejected": 0
+    },
+    "net": {
+     "trades": 2126,
+     "wins": 517,
+     "winRate": 0.2432,
+     "totalR": -282.3465,
+     "avgR": -0.1328,
+     "profitFactor": 0.838,
+     "maxDrawdownR": 289.4486,
+     "ciLow": -0.2067,
+     "ciHigh": -0.061,
+     "randomP": 0.1059,
+     "signals": 10304,
+     "riskRejected": 508
+    }
+   }
+  }
+ },
+ "instruments": {
+  "EUR/USD": {
+   "elapsedSeconds": 1256.1,
+   "periods": {
+    "dev": {
+     "firstDecision": "2014-01-01T21:00:00.000Z",
+     "lastBar": "2018-12-31T21:00:00.000Z",
+     "decisionBars": 110230
+    },
+    "holdout": {
+     "firstDecision": "2019-01-02T04:00:00.000Z",
+     "lastBar": "2020-12-31T21:15:00.000Z",
+     "decisionBars": 44205
+    }
+   },
+   "strategies": {
+    "ema_trend": {
+     "dev": {
+      "gross": {
+       "trades": 2403,
+       "wins": 602,
+       "winRate": 0.2505,
+       "totalR": -110.6947,
+       "avgR": -0.0461,
+       "profitFactor": 0.9386,
+       "maxDrawdownR": 124.4839,
+       "ciLow": -0.1141,
+       "ciHigh": 0.0225,
+       "randomP": 0.7822,
+       "signals": 29489,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2439,
+       "wins": 575,
+       "winRate": 0.2358,
+       "totalR": -389.3979,
+       "avgR": -0.1597,
+       "profitFactor": 0.8029,
+       "maxDrawdownR": 401.2918,
+       "ciLow": -0.2242,
+       "ciHigh": -0.0942,
+       "randomP": 0.6164,
+       "signals": 29489,
+       "riskRejected": 194
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 955,
+       "wins": 251,
+       "winRate": 0.2628,
+       "totalR": -1.8829,
+       "avgR": -0.002,
+       "profitFactor": 0.9973,
+       "maxDrawdownR": 71.8415,
+       "ciLow": -0.1099,
+       "ciHigh": 0.1086,
+       "randomP": 0.2567,
+       "signals": 12011,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 941,
+       "wins": 226,
+       "winRate": 0.2402,
+       "totalR": -149.4761,
+       "avgR": -0.1588,
+       "profitFactor": 0.8057,
+       "maxDrawdownR": 153.3253,
+       "ciLow": -0.2649,
+       "ciHigh": -0.0508,
+       "randomP": 0.3277,
+       "signals": 12011,
+       "riskRejected": 342
+      }
+     }
+    },
+    "momentum_breakout": {
+     "dev": {
+      "gross": {
+       "trades": 1689,
+       "wins": 425,
+       "winRate": 0.2516,
+       "totalR": -60.9782,
+       "avgR": -0.0361,
+       "profitFactor": 0.9519,
+       "maxDrawdownR": 93.2528,
+       "ciLow": -0.1164,
+       "ciHigh": 0.046,
+       "randomP": 0.6653,
+       "signals": 4065,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1685,
+       "wins": 397,
+       "winRate": 0.2356,
+       "totalR": -271.1322,
+       "avgR": -0.1609,
+       "profitFactor": 0.8023,
+       "maxDrawdownR": 273.0264,
+       "ciLow": -0.2381,
+       "ciHigh": -0.0817,
+       "randomP": 0.6214,
+       "signals": 4065,
+       "riskRejected": 74
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 713,
+       "wins": 173,
+       "winRate": 0.2426,
+       "totalR": -49.616,
+       "avgR": -0.0696,
+       "profitFactor": 0.9085,
+       "maxDrawdownR": 83.1763,
+       "ciLow": -0.1922,
+       "ciHigh": 0.0534,
+       "randomP": 0.7053,
+       "signals": 1683,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 637,
+       "wins": 141,
+       "winRate": 0.2214,
+       "totalR": -145.0451,
+       "avgR": -0.2277,
+       "profitFactor": 0.7293,
+       "maxDrawdownR": 161.6165,
+       "ciLow": -0.3524,
+       "ciHigh": -0.0983,
+       "randomP": 0.7502,
+       "signals": 1683,
+       "riskRejected": 188
+      }
+     }
+    },
+    "trend_pullback": {
+     "dev": {
+      "gross": {
+       "trades": 2493,
+       "wins": 618,
+       "winRate": 0.2479,
+       "totalR": -110.0849,
+       "avgR": -0.0442,
+       "profitFactor": 0.9414,
+       "maxDrawdownR": 170.5446,
+       "ciLow": -0.1118,
+       "ciHigh": 0.022,
+       "randomP": 0.7592,
+       "signals": 9950,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2516,
+       "wins": 585,
+       "winRate": 0.2325,
+       "totalR": -408.8085,
+       "avgR": -0.1625,
+       "profitFactor": 0.8014,
+       "maxDrawdownR": 412.0061,
+       "ciLow": -0.2282,
+       "ciHigh": -0.0959,
+       "randomP": 0.6573,
+       "signals": 9950,
+       "riskRejected": 121
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 1017,
+       "wins": 279,
+       "winRate": 0.2743,
+       "totalR": 64.7485,
+       "avgR": 0.0637,
+       "profitFactor": 1.0875,
+       "maxDrawdownR": 53.0396,
+       "ciLow": -0.0419,
+       "ciHigh": 0.1714,
+       "randomP": 0.038,
+       "signals": 4372,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 977,
+       "wins": 249,
+       "winRate": 0.2549,
+       "totalR": -86.2295,
+       "avgR": -0.0883,
+       "profitFactor": 0.8904,
+       "maxDrawdownR": 121.5355,
+       "ciLow": -0.1945,
+       "ciHigh": 0.0188,
+       "randomP": 0.0519,
+       "signals": 4372,
+       "riskRejected": 265
+      }
+     }
+    },
+    "support_resistance_reversal": {
+     "dev": {
+      "gross": {
+       "trades": 2783,
+       "wins": 689,
+       "winRate": 0.2476,
+       "totalR": -144.9769,
+       "avgR": -0.0521,
+       "profitFactor": 0.931,
+       "maxDrawdownR": 154.2206,
+       "ciLow": -0.1146,
+       "ciHigh": 0.0098,
+       "randomP": 0.8242,
+       "signals": 10955,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2789,
+       "wins": 649,
+       "winRate": 0.2327,
+       "totalR": -460.9072,
+       "avgR": -0.1653,
+       "profitFactor": 0.7977,
+       "maxDrawdownR": 466.5395,
+       "ciLow": -0.226,
+       "ciHigh": -0.1028,
+       "randomP": 0.6743,
+       "signals": 10955,
+       "riskRejected": 100
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 1136,
+       "wins": 305,
+       "winRate": 0.2685,
+       "totalR": 43.9959,
+       "avgR": 0.0387,
+       "profitFactor": 1.0531,
+       "maxDrawdownR": 62.725,
+       "ciLow": -0.0585,
+       "ciHigh": 0.1397,
+       "randomP": 0.0589,
+       "signals": 4861,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1110,
+       "wins": 271,
+       "winRate": 0.2441,
+       "totalR": -146.0632,
+       "avgR": -0.1316,
+       "profitFactor": 0.8379,
+       "maxDrawdownR": 154.8239,
+       "ciLow": -0.2304,
+       "ciHigh": -0.0335,
+       "randomP": 0.1748,
+       "signals": 4861,
+       "riskRejected": 258
+      }
+     }
+    },
+    "gold_silver_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     }
+    },
+    "forex_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 1923,
+       "wins": 446,
+       "winRate": 0.2319,
+       "totalR": -235.7358,
+       "avgR": -0.1226,
+       "profitFactor": 0.8414,
+       "maxDrawdownR": 239.0019,
+       "ciLow": -0.1953,
+       "ciHigh": -0.0479,
+       "randomP": 0.995,
+       "signals": 9092,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1953,
+       "wins": 429,
+       "winRate": 0.2197,
+       "totalR": -427.6903,
+       "avgR": -0.219,
+       "profitFactor": 0.7364,
+       "maxDrawdownR": 429.8106,
+       "ciLow": -0.2913,
+       "ciHigh": -0.1465,
+       "randomP": 0.971,
+       "signals": 9092,
+       "riskRejected": 44
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 784,
+       "wins": 216,
+       "winRate": 0.2755,
+       "totalR": 50.3915,
+       "avgR": 0.0643,
+       "profitFactor": 1.0886,
+       "maxDrawdownR": 31.0,
+       "ciLow": -0.0548,
+       "ciHigh": 0.185,
+       "randomP": 0.0539,
+       "signals": 3789,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 760,
+       "wins": 200,
+       "winRate": 0.2632,
+       "totalR": -49.7244,
+       "avgR": -0.0654,
+       "profitFactor": 0.9177,
+       "maxDrawdownR": 73.1535,
+       "ciLow": -0.1852,
+       "ciHigh": 0.0587,
+       "randomP": 0.029,
+       "signals": 3789,
+       "riskRejected": 168
+      }
+     }
+    }
+   }
+  },
+  "GBP/USD": {
+   "elapsedSeconds": 1256.6,
+   "periods": {
+    "dev": {
+     "firstDecision": "2014-01-01T21:00:00.000Z",
+     "lastBar": "2018-12-31T21:00:00.000Z",
+     "decisionBars": 110244
+    },
+    "holdout": {
+     "firstDecision": "2019-01-02T04:00:00.000Z",
+     "lastBar": "2020-12-31T21:15:00.000Z",
+     "decisionBars": 44207
+    }
+   },
+   "strategies": {
+    "ema_trend": {
+     "dev": {
+      "gross": {
+       "trades": 2442,
+       "wins": 633,
+       "winRate": 0.2592,
+       "totalR": -18.1388,
+       "avgR": -0.0074,
+       "profitFactor": 0.99,
+       "maxDrawdownR": 101.1953,
+       "ciLow": -0.0741,
+       "ciHigh": 0.0611,
+       "randomP": 0.2857,
+       "signals": 29975,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2465,
+       "wins": 597,
+       "winRate": 0.2422,
+       "totalR": -320.6833,
+       "avgR": -0.1301,
+       "profitFactor": 0.8382,
+       "maxDrawdownR": 331.101,
+       "ciLow": -0.1977,
+       "ciHigh": -0.0636,
+       "randomP": 0.1239,
+       "signals": 29975,
+       "riskRejected": 255
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 949,
+       "wins": 254,
+       "winRate": 0.2677,
+       "totalR": 11.5862,
+       "avgR": 0.0122,
+       "profitFactor": 1.0165,
+       "maxDrawdownR": 43.1639,
+       "ciLow": -0.0965,
+       "ciHigh": 0.1244,
+       "randomP": 0.2957,
+       "signals": 11382,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 961,
+       "wins": 241,
+       "winRate": 0.2508,
+       "totalR": -107.5444,
+       "avgR": -0.1119,
+       "profitFactor": 0.8606,
+       "maxDrawdownR": 115.0825,
+       "ciLow": -0.2171,
+       "ciHigh": -0.006,
+       "randomP": 0.2637,
+       "signals": 11382,
+       "riskRejected": 106
+      }
+     }
+    },
+    "momentum_breakout": {
+     "dev": {
+      "gross": {
+       "trades": 1716,
+       "wins": 434,
+       "winRate": 0.2529,
+       "totalR": -25.6948,
+       "avgR": -0.015,
+       "profitFactor": 0.9799,
+       "maxDrawdownR": 100.3217,
+       "ciLow": -0.0948,
+       "ciHigh": 0.0656,
+       "randomP": 0.4046,
+       "signals": 4002,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1669,
+       "wins": 394,
+       "winRate": 0.2361,
+       "totalR": -250.3065,
+       "avgR": -0.15,
+       "profitFactor": 0.8159,
+       "maxDrawdownR": 255.1062,
+       "ciLow": -0.2287,
+       "ciHigh": -0.0699,
+       "randomP": 0.3227,
+       "signals": 4002,
+       "riskRejected": 141
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 689,
+       "wins": 177,
+       "winRate": 0.2569,
+       "totalR": 7.0186,
+       "avgR": 0.0102,
+       "profitFactor": 1.0136,
+       "maxDrawdownR": 49.1705,
+       "ciLow": -0.1195,
+       "ciHigh": 0.1393,
+       "randomP": 0.3397,
+       "signals": 1693,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 653,
+       "wins": 163,
+       "winRate": 0.2496,
+       "totalR": -55.8301,
+       "avgR": -0.0855,
+       "profitFactor": 0.8938,
+       "maxDrawdownR": 76.3772,
+       "ciLow": -0.2162,
+       "ciHigh": 0.0483,
+       "randomP": 0.1678,
+       "signals": 1693,
+       "riskRejected": 67
+      }
+     }
+    },
+    "trend_pullback": {
+     "dev": {
+      "gross": {
+       "trades": 2366,
+       "wins": 607,
+       "winRate": 0.2566,
+       "totalR": -18.9187,
+       "avgR": -0.008,
+       "profitFactor": 0.9893,
+       "maxDrawdownR": 104.513,
+       "ciLow": -0.0774,
+       "ciHigh": 0.0631,
+       "randomP": 0.2657,
+       "signals": 10325,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2381,
+       "wins": 562,
+       "winRate": 0.236,
+       "totalR": -369.6131,
+       "avgR": -0.1552,
+       "profitFactor": 0.8108,
+       "maxDrawdownR": 380.0429,
+       "ciLow": -0.2236,
+       "ciHigh": -0.0885,
+       "randomP": 0.3297,
+       "signals": 10325,
+       "riskRejected": 189
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 945,
+       "wins": 255,
+       "winRate": 0.2698,
+       "totalR": 29.6825,
+       "avgR": 0.0314,
+       "profitFactor": 1.0426,
+       "maxDrawdownR": 44.6768,
+       "ciLow": -0.0781,
+       "ciHigh": 0.1445,
+       "randomP": 0.1988,
+       "signals": 4153,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 936,
+       "wins": 237,
+       "winRate": 0.2532,
+       "totalR": -91.2732,
+       "avgR": -0.0975,
+       "profitFactor": 0.879,
+       "maxDrawdownR": 114.4314,
+       "ciLow": -0.2067,
+       "ciHigh": 0.011,
+       "randomP": 0.1958,
+       "signals": 4153,
+       "riskRejected": 81
+      }
+     }
+    },
+    "support_resistance_reversal": {
+     "dev": {
+      "gross": {
+       "trades": 2722,
+       "wins": 713,
+       "winRate": 0.2619,
+       "totalR": -2.2457,
+       "avgR": -0.0008,
+       "profitFactor": 0.9989,
+       "maxDrawdownR": 111.7875,
+       "ciLow": -0.0648,
+       "ciHigh": 0.0639,
+       "randomP": 0.2108,
+       "signals": 11144,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2724,
+       "wins": 661,
+       "winRate": 0.2427,
+       "totalR": -360.5933,
+       "avgR": -0.1324,
+       "profitFactor": 0.8366,
+       "maxDrawdownR": 373.2981,
+       "ciLow": -0.1966,
+       "ciHigh": -0.0683,
+       "randomP": 0.1099,
+       "signals": 11144,
+       "riskRejected": 196
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 1091,
+       "wins": 280,
+       "winRate": 0.2566,
+       "totalR": -18.3625,
+       "avgR": -0.0168,
+       "profitFactor": 0.9775,
+       "maxDrawdownR": 49.3675,
+       "ciLow": -0.1176,
+       "ciHigh": 0.0859,
+       "randomP": 0.5155,
+       "signals": 4744,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1092,
+       "wins": 267,
+       "winRate": 0.2445,
+       "totalR": -133.5039,
+       "avgR": -0.1223,
+       "profitFactor": 0.8488,
+       "maxDrawdownR": 149.9121,
+       "ciLow": -0.2216,
+       "ciHigh": -0.0196,
+       "randomP": 0.2767,
+       "signals": 4744,
+       "riskRejected": 81
+      }
+     }
+    },
+    "gold_silver_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     }
+    },
+    "forex_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 1844,
+       "wins": 458,
+       "winRate": 0.2484,
+       "totalR": -86.0406,
+       "avgR": -0.0467,
+       "profitFactor": 0.9382,
+       "maxDrawdownR": 145.8809,
+       "ciLow": -0.1237,
+       "ciHigh": 0.0289,
+       "randomP": 0.7013,
+       "signals": 9485,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1861,
+       "wins": 428,
+       "winRate": 0.23,
+       "totalR": -345.427,
+       "avgR": -0.1856,
+       "profitFactor": 0.7747,
+       "maxDrawdownR": 363.0279,
+       "ciLow": -0.2592,
+       "ciHigh": -0.1103,
+       "randomP": 0.6723,
+       "signals": 9485,
+       "riskRejected": 82
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 732,
+       "wins": 189,
+       "winRate": 0.2582,
+       "totalR": -5.6864,
+       "avgR": -0.0078,
+       "profitFactor": 0.9897,
+       "maxDrawdownR": 49.5678,
+       "ciLow": -0.1324,
+       "ciHigh": 0.1181,
+       "randomP": 0.4585,
+       "signals": 3507,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 731,
+       "wins": 181,
+       "winRate": 0.2476,
+       "totalR": -76.8308,
+       "avgR": -0.1051,
+       "profitFactor": 0.8706,
+       "maxDrawdownR": 88.5874,
+       "ciLow": -0.2276,
+       "ciHigh": 0.0206,
+       "randomP": 0.2458,
+       "signals": 3507,
+       "riskRejected": 45
+      }
+     }
+    }
+   }
+  },
+  "USD/JPY": {
+   "elapsedSeconds": 1248.5,
+   "periods": {
+    "dev": {
+     "firstDecision": "2014-01-01T21:00:00.000Z",
+     "lastBar": "2018-12-31T21:00:00.000Z",
+     "decisionBars": 110248
+    },
+    "holdout": {
+     "firstDecision": "2019-01-02T04:00:00.000Z",
+     "lastBar": "2020-12-31T21:15:00.000Z",
+     "decisionBars": 44206
+    }
+   },
+   "strategies": {
+    "ema_trend": {
+     "dev": {
+      "gross": {
+       "trades": 2554,
+       "wins": 661,
+       "winRate": 0.2588,
+       "totalR": -12.5888,
+       "avgR": -0.0049,
+       "profitFactor": 0.9934,
+       "maxDrawdownR": 79.6495,
+       "ciLow": -0.0711,
+       "ciHigh": 0.0621,
+       "randomP": 0.5115,
+       "signals": 29367,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2557,
+       "wins": 603,
+       "winRate": 0.2358,
+       "totalR": -403.8843,
+       "avgR": -0.158,
+       "profitFactor": 0.8083,
+       "maxDrawdownR": 422.1199,
+       "ciLow": -0.2232,
+       "ciHigh": -0.091,
+       "randomP": 0.6034,
+       "signals": 29367,
+       "riskRejected": 685
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 936,
+       "wins": 224,
+       "winRate": 0.2393,
+       "totalR": -69.9961,
+       "avgR": -0.0748,
+       "profitFactor": 0.9017,
+       "maxDrawdownR": 86.4748,
+       "ciLow": -0.1795,
+       "ciHigh": 0.0298,
+       "randomP": 0.7682,
+       "signals": 10502,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 894,
+       "wins": 191,
+       "winRate": 0.2136,
+       "totalR": -232.9382,
+       "avgR": -0.2606,
+       "profitFactor": 0.6962,
+       "maxDrawdownR": 245.3042,
+       "ciLow": -0.3672,
+       "ciHigh": -0.1566,
+       "randomP": 0.8511,
+       "signals": 10502,
+       "riskRejected": 800
+      }
+     }
+    },
+    "momentum_breakout": {
+     "dev": {
+      "gross": {
+       "trades": 1718,
+       "wins": 450,
+       "winRate": 0.2619,
+       "totalR": 24.4147,
+       "avgR": 0.0142,
+       "profitFactor": 1.0191,
+       "maxDrawdownR": 85.5596,
+       "ciLow": -0.0679,
+       "ciHigh": 0.0987,
+       "randomP": 0.3227,
+       "signals": 4099,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1666,
+       "wins": 404,
+       "winRate": 0.2425,
+       "totalR": -218.2697,
+       "avgR": -0.131,
+       "profitFactor": 0.8402,
+       "maxDrawdownR": 222.4551,
+       "ciLow": -0.2119,
+       "ciHigh": -0.0504,
+       "randomP": 0.3427,
+       "signals": 4099,
+       "riskRejected": 176
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 668,
+       "wins": 166,
+       "winRate": 0.2485,
+       "totalR": -11.1797,
+       "avgR": -0.0167,
+       "profitFactor": 0.9778,
+       "maxDrawdownR": 46.0487,
+       "ciLow": -0.1446,
+       "ciHigh": 0.117,
+       "randomP": 0.3926,
+       "signals": 1608,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 585,
+       "wins": 127,
+       "winRate": 0.2171,
+       "totalR": -131.5714,
+       "avgR": -0.2249,
+       "profitFactor": 0.7384,
+       "maxDrawdownR": 146.8196,
+       "ciLow": -0.3584,
+       "ciHigh": -0.0908,
+       "randomP": 0.6174,
+       "signals": 1608,
+       "riskRejected": 244
+      }
+     }
+    },
+    "trend_pullback": {
+     "dev": {
+      "gross": {
+       "trades": 2487,
+       "wins": 670,
+       "winRate": 0.2694,
+       "totalR": 107.785,
+       "avgR": 0.0433,
+       "profitFactor": 1.0584,
+       "maxDrawdownR": 66.52,
+       "ciLow": -0.0257,
+       "ciHigh": 0.1133,
+       "randomP": 0.0839,
+       "signals": 9953,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2420,
+       "wins": 592,
+       "winRate": 0.2446,
+       "totalR": -292.7328,
+       "avgR": -0.121,
+       "profitFactor": 0.8529,
+       "maxDrawdownR": 316.8263,
+       "ciLow": -0.1903,
+       "ciHigh": -0.0521,
+       "randomP": 0.2168,
+       "signals": 9953,
+       "riskRejected": 465
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 908,
+       "wins": 219,
+       "winRate": 0.2412,
+       "totalR": -61.1964,
+       "avgR": -0.0674,
+       "profitFactor": 0.9117,
+       "maxDrawdownR": 70.1964,
+       "ciLow": -0.1752,
+       "ciHigh": 0.0425,
+       "randomP": 0.7163,
+       "signals": 3709,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 794,
+       "wins": 169,
+       "winRate": 0.2128,
+       "totalR": -200.5453,
+       "avgR": -0.2526,
+       "profitFactor": 0.7072,
+       "maxDrawdownR": 204.9149,
+       "ciLow": -0.3621,
+       "ciHigh": -0.1364,
+       "randomP": 0.7662,
+       "signals": 3709,
+       "riskRejected": 485
+      }
+     }
+    },
+    "support_resistance_reversal": {
+     "dev": {
+      "gross": {
+       "trades": 2923,
+       "wins": 769,
+       "winRate": 0.2631,
+       "totalR": 45.4046,
+       "avgR": 0.0155,
+       "profitFactor": 1.0209,
+       "maxDrawdownR": 66.8384,
+       "ciLow": -0.0476,
+       "ciHigh": 0.0788,
+       "randomP": 0.2647,
+       "signals": 11141,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2839,
+       "wins": 678,
+       "winRate": 0.2388,
+       "totalR": -410.4103,
+       "avgR": -0.1446,
+       "profitFactor": 0.8247,
+       "maxDrawdownR": 429.6047,
+       "ciLow": -0.2077,
+       "ciHigh": -0.0809,
+       "randomP": 0.4376,
+       "signals": 11141,
+       "riskRejected": 500
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 1169,
+       "wins": 281,
+       "winRate": 0.2404,
+       "totalR": -78.5855,
+       "avgR": -0.0672,
+       "profitFactor": 0.9119,
+       "maxDrawdownR": 97.3566,
+       "ciLow": -0.1626,
+       "ciHigh": 0.0308,
+       "randomP": 0.7493,
+       "signals": 4371,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1037,
+       "wins": 219,
+       "winRate": 0.2112,
+       "totalR": -277.3801,
+       "avgR": -0.2675,
+       "profitFactor": 0.6907,
+       "maxDrawdownR": 287.5032,
+       "ciLow": -0.3622,
+       "ciHigh": -0.1729,
+       "randomP": 0.8781,
+       "signals": 4371,
+       "riskRejected": 595
+      }
+     }
+    },
+    "gold_silver_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     }
+    },
+    "forex_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 1920,
+       "wins": 484,
+       "winRate": 0.2521,
+       "totalR": -49.5175,
+       "avgR": -0.0258,
+       "profitFactor": 0.9659,
+       "maxDrawdownR": 87.3233,
+       "ciLow": -0.1035,
+       "ciHigh": 0.0529,
+       "randomP": 0.7243,
+       "signals": 8675,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1898,
+       "wins": 437,
+       "winRate": 0.2302,
+       "totalR": -335.8004,
+       "avgR": -0.1769,
+       "profitFactor": 0.788,
+       "maxDrawdownR": 352.3154,
+       "ciLow": -0.2534,
+       "ciHigh": -0.0988,
+       "randomP": 0.7562,
+       "signals": 8675,
+       "riskRejected": 286
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 689,
+       "wins": 169,
+       "winRate": 0.2453,
+       "totalR": -32.2398,
+       "avgR": -0.0468,
+       "profitFactor": 0.9382,
+       "maxDrawdownR": 54.2995,
+       "ciLow": -0.1718,
+       "ciHigh": 0.0779,
+       "randomP": 0.5794,
+       "signals": 3008,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 635,
+       "wins": 136,
+       "winRate": 0.2142,
+       "totalR": -155.7913,
+       "avgR": -0.2453,
+       "profitFactor": 0.7142,
+       "maxDrawdownR": 165.8368,
+       "ciLow": -0.3696,
+       "ciHigh": -0.1135,
+       "randomP": 0.7383,
+       "signals": 3008,
+       "riskRejected": 295
+      }
+     }
+    }
+   }
+  },
+  "XAU/USD": {
+   "elapsedSeconds": 1251.5,
+   "periods": {
+    "dev": {
+     "firstDecision": "2014-01-02T07:00:00.000Z",
+     "lastBar": "2018-12-31T19:00:00.000Z",
+     "decisionBars": 108915
+    },
+    "holdout": {
+     "firstDecision": "2019-01-02T04:00:00.000Z",
+     "lastBar": "2020-12-31T19:00:00.000Z",
+     "decisionBars": 43714
+    }
+   },
+   "strategies": {
+    "ema_trend": {
+     "dev": {
+      "gross": {
+       "trades": 2515,
+       "wins": 661,
+       "winRate": 0.2628,
+       "totalR": 36.2441,
+       "avgR": 0.0144,
+       "profitFactor": 1.0194,
+       "maxDrawdownR": 60.206,
+       "ciLow": -0.0535,
+       "ciHigh": 0.0826,
+       "randomP": 0.4505,
+       "signals": 30923,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2333,
+       "wins": 536,
+       "winRate": 0.2297,
+       "totalR": -493.4792,
+       "avgR": -0.2115,
+       "profitFactor": 0.7513,
+       "maxDrawdownR": 505.6629,
+       "ciLow": -0.2782,
+       "ciHigh": -0.1433,
+       "randomP": 0.6054,
+       "signals": 30923,
+       "riskRejected": 2456
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 886,
+       "wins": 233,
+       "winRate": 0.263,
+       "totalR": 1.9071,
+       "avgR": 0.0022,
+       "profitFactor": 1.0029,
+       "maxDrawdownR": 39.1768,
+       "ciLow": -0.1093,
+       "ciHigh": 0.116,
+       "randomP": 0.5734,
+       "signals": 11297,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 842,
+       "wins": 207,
+       "winRate": 0.2458,
+       "totalR": -116.0531,
+       "avgR": -0.1378,
+       "profitFactor": 0.8303,
+       "maxDrawdownR": 116.0531,
+       "ciLow": -0.2508,
+       "ciHigh": -0.0246,
+       "randomP": 0.5544,
+       "signals": 11297,
+       "riskRejected": 881
+      }
+     }
+    },
+    "momentum_breakout": {
+     "dev": {
+      "gross": {
+       "trades": 1657,
+       "wins": 449,
+       "winRate": 0.271,
+       "totalR": 87.5476,
+       "avgR": 0.0528,
+       "profitFactor": 1.0724,
+       "maxDrawdownR": 45.6921,
+       "ciLow": -0.031,
+       "ciHigh": 0.137,
+       "randomP": 0.1379,
+       "signals": 3723,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 1339,
+       "wins": 317,
+       "winRate": 0.2367,
+       "totalR": -238.8744,
+       "avgR": -0.1784,
+       "profitFactor": 0.7875,
+       "maxDrawdownR": 250.5429,
+       "ciLow": -0.2672,
+       "ciHigh": -0.0865,
+       "randomP": 0.3107,
+       "signals": 3723,
+       "riskRejected": 785
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 679,
+       "wins": 180,
+       "winRate": 0.2651,
+       "totalR": 8.1399,
+       "avgR": 0.012,
+       "profitFactor": 1.0163,
+       "maxDrawdownR": 36.3205,
+       "ciLow": -0.117,
+       "ciHigh": 0.14,
+       "randomP": 0.4655,
+       "signals": 1591,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 588,
+       "wins": 148,
+       "winRate": 0.2517,
+       "totalR": -56.7105,
+       "avgR": -0.0964,
+       "profitFactor": 0.8793,
+       "maxDrawdownR": 57.0995,
+       "ciLow": -0.2326,
+       "ciHigh": 0.0459,
+       "randomP": 0.3407,
+       "signals": 1591,
+       "riskRejected": 236
+      }
+     }
+    },
+    "trend_pullback": {
+     "dev": {
+      "gross": {
+       "trades": 2497,
+       "wins": 672,
+       "winRate": 0.2691,
+       "totalR": 106.9396,
+       "avgR": 0.0428,
+       "profitFactor": 1.0578,
+       "maxDrawdownR": 66.751,
+       "ciLow": -0.0249,
+       "ciHigh": 0.1132,
+       "randomP": 0.1798,
+       "signals": 10485,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2135,
+       "wins": 478,
+       "winRate": 0.2239,
+       "totalR": -506.3992,
+       "avgR": -0.2372,
+       "profitFactor": 0.7252,
+       "maxDrawdownR": 524.4545,
+       "ciLow": -0.3088,
+       "ciHigh": -0.1658,
+       "randomP": 0.8242,
+       "signals": 10485,
+       "riskRejected": 1368
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 942,
+       "wins": 223,
+       "winRate": 0.2367,
+       "totalR": -72.2947,
+       "avgR": -0.0767,
+       "profitFactor": 0.8993,
+       "maxDrawdownR": 100.6198,
+       "ciLow": -0.1822,
+       "ciHigh": 0.0289,
+       "randomP": 0.9441,
+       "signals": 4258,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 846,
+       "wins": 183,
+       "winRate": 0.2163,
+       "totalR": -195.1364,
+       "avgR": -0.2307,
+       "profitFactor": 0.7247,
+       "maxDrawdownR": 208.2929,
+       "ciLow": -0.3388,
+       "ciHigh": -0.1203,
+       "randomP": 0.972,
+       "signals": 4258,
+       "riskRejected": 420
+      }
+     }
+    },
+    "support_resistance_reversal": {
+     "dev": {
+      "gross": {
+       "trades": 2872,
+       "wins": 756,
+       "winRate": 0.2632,
+       "totalR": 39.2992,
+       "avgR": 0.0137,
+       "profitFactor": 1.0184,
+       "maxDrawdownR": 60.8426,
+       "ciLow": -0.05,
+       "ciHigh": 0.0769,
+       "randomP": 0.4256,
+       "signals": 11597,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2516,
+       "wins": 577,
+       "winRate": 0.2293,
+       "totalR": -541.8755,
+       "avgR": -0.2154,
+       "profitFactor": 0.7474,
+       "maxDrawdownR": 569.0782,
+       "ciLow": -0.2804,
+       "ciHigh": -0.1493,
+       "randomP": 0.6563,
+       "signals": 11597,
+       "riskRejected": 1490
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 1105,
+       "wins": 280,
+       "winRate": 0.2534,
+       "totalR": -28.6555,
+       "avgR": -0.0259,
+       "profitFactor": 0.9653,
+       "maxDrawdownR": 60.8489,
+       "ciLow": -0.1261,
+       "ciHigh": 0.0763,
+       "randomP": 0.7892,
+       "signals": 4562,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 979,
+       "wins": 237,
+       "winRate": 0.2421,
+       "totalR": -142.4101,
+       "avgR": -0.1455,
+       "profitFactor": 0.8208,
+       "maxDrawdownR": 151.4697,
+       "ciLow": -0.2485,
+       "ciHigh": -0.039,
+       "randomP": 0.6274,
+       "signals": 4562,
+       "riskRejected": 464
+      }
+     }
+    },
+    "gold_silver_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 2552,
+       "wins": 663,
+       "winRate": 0.2598,
+       "totalR": -8.4262,
+       "avgR": -0.0033,
+       "profitFactor": 0.9956,
+       "maxDrawdownR": 88.3986,
+       "ciLow": -0.0686,
+       "ciHigh": 0.0629,
+       "randomP": 0.6264,
+       "signals": 27173,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 2474,
+       "wins": 568,
+       "winRate": 0.2296,
+       "totalR": -535.3512,
+       "avgR": -0.2164,
+       "profitFactor": 0.744,
+       "maxDrawdownR": 547.3176,
+       "ciLow": -0.2799,
+       "ciHigh": -0.1511,
+       "randomP": 0.6733,
+       "signals": 27173,
+       "riskRejected": 1568
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 974,
+       "wins": 243,
+       "winRate": 0.2495,
+       "totalR": -56.0584,
+       "avgR": -0.0576,
+       "profitFactor": 0.9234,
+       "maxDrawdownR": 67.5299,
+       "ciLow": -0.1599,
+       "ciHigh": 0.0492,
+       "randomP": 0.8771,
+       "signals": 10060,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 927,
+       "wins": 213,
+       "winRate": 0.2298,
+       "totalR": -183.1429,
+       "avgR": -0.1976,
+       "profitFactor": 0.76,
+       "maxDrawdownR": 189.1604,
+       "ciLow": -0.3014,
+       "ciHigh": -0.0923,
+       "randomP": 0.8901,
+       "signals": 10060,
+       "riskRejected": 504
+      }
+     }
+    },
+    "forex_specialist": {
+     "dev": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     },
+     "holdout": {
+      "gross": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      },
+      "net": {
+       "trades": 0,
+       "wins": 0,
+       "winRate": null,
+       "totalR": 0,
+       "avgR": null,
+       "profitFactor": null,
+       "maxDrawdownR": 0.0,
+       "ciLow": null,
+       "ciHigh": null,
+       "randomP": 1.0,
+       "signals": 0,
+       "riskRejected": 0
+      }
+     }
+    }
+   }
+  }
+ }
+}

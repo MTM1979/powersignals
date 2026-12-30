@@ -57,7 +57,7 @@ Full engine status, including:
       "displayName": "EUR/USD",
       "precision": 5,
       "tickSize": 0.00001,
-      "pipSize": 0.00001,
+      "pipSize": 0.0001,
       "sessions": ["..."],
       "coverageNote": "...",
       "volumeAvailable": false
